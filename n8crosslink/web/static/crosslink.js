@@ -548,7 +548,11 @@ async function loadMe() {
 }
 async function loadInfo() {
   const i = await api('/api/info');
-  $('#linksPop').innerHTML = (i.links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">🔗 ${esc(l.name)}</a>`).join('') || '<a>Keine Links</a>';
+  // 🔗 oben, über Kreuz wie Master & Backup: die anderen Systeme des N8-Netzes (Portal, HBlink4, Hotspot …) mit ihrem N8schicht-Logo
+  const net = (i.net_links || []).map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener" class="net-link"><img src="${esc(l.logo)}" alt="" class="net-logo">${esc(l.label)}</a>`);
+  const own = (i.links || []).filter(l => !(i.net_links || []).some(n => n.url.replace(/\/$/, '') === String(l.url || '').replace(/\/$/, '')))
+    .map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener">🔗 ${esc(l.name)}</a>`);
+  $('#linksPop').innerHTML = [...net, ...(net.length && own.length ? ['<hr class="links-sep">'] : []), ...own].join('') || '<a>Keine Links</a>';
   $('#announceBanner').hidden = !i.announcement; $('#announceText').textContent = i.announcement || '';
   if (i.nets_label) {   // nur die eingeschalteten Netze
     $('#serverName').textContent = [i.nets_label, i.server_name].filter(Boolean).join(' · ');

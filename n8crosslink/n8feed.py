@@ -13,6 +13,10 @@ SQLite zwischen und zeigt sie als Widgets am Rand. Diese Datei ist in allen N8-S
     Anfrage  POST /api/n8/feed  {"path", "ts", "id", "data"}  – nur mit gültigem tag, für diesen Pfad, höchstens 5 min alt, einmal
     Antwort  {"id", "ts", "data": Zusammenfassung}             – muss die id der Anfrage tragen
 
+Seit 2026-11-29 trägt die Anfrage in ``data`` die **Links des N8-Netzes**: ``{"links": [{"system", "title", "url", "local"}]}`` – das
+Portal selbst und alle anderen Systeme mit Widget. Das gefragte System zeigt sie in seiner Link-Liste über Kreuz (wie Master und
+Backup, mit dem Logo des Systems); ``links_from()`` prüft sie, ``NetLinks`` hält sie (verfallen nach 24 h ohne neue Anfrage).
+
 Zusammenfassung (``summary()``):
 
     {"feed": 1, "system": "hblink4" | "crosslink" | "hotspot" | "gateway", "title", "version", "time",
@@ -118,8 +122,9 @@ def is_local(ip: str) -> bool:
     return a.is_private or a.is_loopback or a.is_link_local
 
 
-def answer_request(blob: bytes, key: str, replay: Replay, build) -> bytes:
-    """Open the request (FeedError if not valid), build the summary with ``build()`` and seal the answer."""
+def answer_request(blob: bytes, key: str, replay: Replay, build, on_data=None) -> bytes:
+    """Open the request (FeedError if not valid), build the summary with ``build()`` and seal the answer.
+    ``on_data(data)`` gets what the portal sent along (the links of the N8 network) – only from a valid request."""
     if not key or len(key) < MIN_KEY:
         raise FeedError("portal feed is off (no sync key set)")
     if len(blob or b"") > 64 * 1024:
@@ -128,7 +133,70 @@ def answer_request(blob: bytes, key: str, replay: Replay, build) -> bytes:
     if not isinstance(msg, dict):
         raise FeedError("broken message")
     replay.check(msg)
+    if on_data is not None and isinstance(msg.get("data"), dict):
+        try:
+            on_data(msg["data"])
+        except Exception:  # noqa: BLE001 – the links never stop the answer
+            pass
     return seal({"id": msg.get("id"), "ts": time.time(), "data": build()}, key)
+
+
+# ---------------------------------------------------------------- 🔗 links of the N8 network (across, like Master & Backup)
+NET_SYSTEMS = ("frn", "hblink4", "crosslink", "hotspot", "gateway")
+NET_ICONS = {"frn": "🎙️", "hblink4": "📡", "crosslink": "🔀", "hotspot": "📶", "gateway": "🛰️"}
+NET_MAX_AGE = 24 * 3600
+
+
+def links_from(data: Any) -> List[Dict[str, Any]]:
+    """The links the portal sent – checked: known systems, http(s) addresses, short titles, at most 8."""
+    out, seen = [], set()
+    for x in (data or {}).get("links") or [] if isinstance(data, dict) else []:
+        if not isinstance(x, dict):
+            continue
+        sysid, url = str(x.get("system") or ""), str(x.get("url") or "").strip().rstrip("/")
+        if sysid not in NET_SYSTEMS or not re.match(r"^https?://[A-Za-z0-9.\-\[\]:]+(/[A-Za-z0-9._~\-/]*)?$", url) or url in seen:
+            continue
+        seen.add(url)
+        out.append({"system": sysid, "title": _cut(x.get("title"), 60) or sysid, "url": url + "/", "local": bool(x.get("local"))})
+        if len(out) >= 8:
+            break
+    return out
+
+
+class NetLinks:
+    """Links of the N8 network for the link list of this system – kept in a small JSON file, gone after 24 h without the portal."""
+    def __init__(self, path) -> None:
+        self.path = path
+
+    def store(self, data: Any) -> None:
+        if not isinstance(data, dict) or "links" not in data:
+            return                                    # e.g. the FRN backup – it asks too, but only the master sends the links
+        links = links_from(data)
+        old = self.read(raw=True)
+        if old.get("links") == links and time.time() - float(old.get("time") or 0) < 600:
+            return                                    # every 30 s a request – write at most every 10 minutes
+        tmp = str(self.path) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"time": time.time(), "links": links}, f, ensure_ascii=False)
+        os.replace(tmp, self.path)
+
+    def read(self, raw: bool = False) -> Dict[str, Any]:
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = {}
+        if raw:
+            return d if isinstance(d, dict) else {}
+        if not isinstance(d, dict) or time.time() - float(d.get("time") or 0) > NET_MAX_AGE:
+            return {"time": 0, "links": []}
+        return d
+
+    def items(self, viewer_local: bool = True, logo_base: str = "/static/n8logos/") -> List[Dict[str, Any]]:
+        """Entries for the link list: logo of the system, local-only systems (hotspot, gateway) only for viewers in the LAN."""
+        return [{"label": x["title"], "url": x["url"], "icon": NET_ICONS.get(x["system"], "🔗"), "logo": f"{logo_base}{x['system']}-mini.svg",
+                 "system": x["system"], "new_tab": True, "site_icon": False, "auto": "n8net"}
+                for x in self.read().get("links", []) if viewer_local or not x.get("local")]
 
 
 def _cut(v: Any, n: int = 60) -> str:
@@ -168,15 +236,15 @@ def fmt_dur(s: float) -> str:
 
 
 # ---------------------------------------------------------------- the side that asks (portal of the adn-frn-server)
-def fetch(url: str, key: str, timeout: float = 12, agent: str = "n8feed") -> Dict[str, Any]:
-    """Ask a system for its summary. Raises FeedError with a readable reason."""
+def fetch(url: str, key: str, timeout: float = 12, agent: str = "n8feed", data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Ask a system for its summary (``data``: what goes along, e.g. the links of the N8 network). FeedError with a readable reason."""
     url = (url or "").strip().rstrip("/")
     if not re.match(r"^https?://[A-Za-z0-9.\-\[\]:]+(/[A-Za-z0-9._~\-/]*)?$", url):
         raise FeedError("address: enter the dashboard address of the system, e.g. https://dmr.example.org")
     if not key:
         raise FeedError("no sync key set")
     rid = secrets.token_hex(16)
-    body = seal({"path": PATH, "ts": time.time(), "id": rid, "data": {}}, key)
+    body = seal({"path": PATH, "ts": time.time(), "id": rid, "data": data or {}}, key)
     req = urllib.request.Request(url + PATH, data=body, method="POST",
                                  headers={"X-N8": "1", "X-Dashboard": "1", "Content-Type": CTYPE, "Accept": CTYPE, "User-Agent": agent})
     try:

@@ -523,6 +523,18 @@ apt-get install -y -qq python3 python3-venv python3-pip libgsm1 libopus0 sqlite3
 ok "python3, libgsm (FRN), libopus (Zello), sqlite3, espeak-ng (Sprachansage)"
 # Update-Modus: vor dem Kopieren auch alte, falsch gesetzte Rechte erkennen
 [[ "$MODE" == "update" ]] && fix_perms
+# Neustart nur, wenn sich für den Dienst etwas geändert hat (Programm, Python-Pakete, Vocoder, Unit, Einstellungen des Installers)
+# – sonst bleiben FRN, DMR und Zello beim Update einfach verbunden (gleiche Regel wie in allen N8schicht-Projekten)
+prog_sum() {
+  { find "$APP_DIR/n8crosslink" -type f ! -path '*/__pycache__/*' ! -name '*.pyc' -print0 2>/dev/null | sort -z | xargs -0 -r md5sum
+    md5sum "$APP_DIR/requirements.txt" "$VOC_LIB" /etc/systemd/system/n8crosslink.service 2>/dev/null
+    [[ -x "$APP_DIR/venv/bin/pip" ]] && "$APP_DIR/venv/bin/pip" freeze 2>/dev/null
+    sqlite3 "$DB" "SELECT section, key, value FROM settings WHERE section IN ('vocoder')" 2>/dev/null
+    ls /etc/systemd/system/n8crosslink.service.d/ 2>/dev/null; cat /etc/systemd/system/n8crosslink.service.d/*.conf 2>/dev/null
+  } | md5sum | cut -c1-32
+}
+PROG_BEFORE=""
+[[ "$MODE" == "update" ]] && PROG_BEFORE="$(prog_sum)"
 
 # ---------------------------------------------------------------- 2 Benutzer + Dateien
 step 2 "Dienstbenutzer und Programmdateien"
@@ -731,7 +743,11 @@ systemctl enable n8crosslink >/dev/null 2>&1
 systemctl enable --now n8crosslink-update.path >/dev/null 2>&1 && ok "„Update jetzt“ aus dem Adminportal eingerichtet"
 [[ -x "$APP_DIR/scripts/n8-admin.sh" ]] && "$APP_DIR/scripts/n8-admin.sh" setup-keepalive || warn "Keep-Alive nicht eingerichtet"
 info "Berechtigungen und sudo prüfen …"; repair_perms || warn "Berechtigungen: siehe oben – Prüfung später: sudo $APP_DIR/install.sh --check-perms"
-systemctl restart n8crosslink
+if [[ "$MODE" == "update" && -n "$PROG_BEFORE" && "$PROG_BEFORE" == "$(prog_sum)" ]] && systemctl is-active -q n8crosslink; then
+  ok "Programm unverändert – n8crosslink läuft weiter (kein Neustart, alle Verbindungen bleiben)"
+else
+  systemctl restart n8crosslink
+fi
 PORT=$(cli show general | grep -oP '"web_port": \K[0-9]+' || echo 8080)
 # Echte Prüfung: antwortet die Weboberfläche (nicht nur „Port offen“)?
 web_ok() { curl -fsS -m 3 -o /dev/null "http://127.0.0.1:$PORT/api/info" 2>/dev/null \

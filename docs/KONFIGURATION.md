@@ -49,6 +49,19 @@ wer gerade spricht und wohin es geht, Durchgänge, Sprechzeit und Stationen heut
 Der Abruf (`POST /api/n8/feed`) ist mit dem Sync-Schlüssel verschlüsselt, jede Anfrage gilt nur einmal und höchstens 5 Minuten. Es geht nur
 hinaus, was die öffentliche Seite zeigt – keine IP-Adressen, keine Ports, keine Konten. Standard: aus.
 
+#### 🔗 Die anderen N8-Systeme im Link-Menü (seit 1.31.0)
+
+![Link-Menü mit den N8-Systemen](screenshots/links-n8-netz.png)
+
+Wie Master und Backup beim FRN-Server stehen die verbundenen Systeme **über Kreuz oben im Link-Menü**, jeweils mit dem Logo aus dem
+N8schicht-Logo-Set: das **Portal** (adn-frn-server ab 2.39.0, bei Master & Backup beide) und die anderen Systeme mit Widget auf diesem
+Portal (HBlink4 DMR, N8 Hotspot …). Ein Klick, und man ist im anderen System.
+
+- Nichts einzustellen: Das Portal schickt die Liste bei jedem Abruf verschlüsselt mit; gespeichert in `data/n8net.json`, nach 24 h ohne
+  Abruf wieder weg. Die eigenen Links (*Links-Menü*) folgen darunter, doppelte Adressen nur einmal.
+- LAN-Adressen (N8 Hotspot, N8 Gateway) sehen nur Besucher aus dem lokalen Netz.
+- Die Logos liegen unter `n8crosslink/web/static/n8logos/` (gleiches Set in allen N8schicht-Projekten).
+
 ## 🔀 Routing
 Matrix mit allen sechs Richtungen. Wirkt sofort, ohne Neustart.
 

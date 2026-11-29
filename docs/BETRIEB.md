@@ -72,6 +72,10 @@ Hinweis, Updates-Seite und Fortschritt kommen aus dem **N8 Kit** und sehen in N8
 * Prüfung **stündlich zur vollen Stunde** (und kurz nach dem Start): Versionsnummer in `n8crosslink/__init__.py` auf GitHub (`dhartmann1979/N8Crosslink`, Branch `main`) gegen die installierte Version.
 * Neue Version → Hinweis unter der Statusleiste für angemeldete Admins: *Update verfügbar: 1.6.0 → 1.7.0* mit **Was ist neu?** (aus `CHANGELOG.md`), **Jetzt aktualisieren**, **Details** (öffnet Admin → System → Update) und **Später** (blendet den Hinweis für diese Version einen Tag aus).
 * **Jetzt aktualisieren** öffnet ein Fenster mit den Neuerungen; nach der Bestätigung drei Schritte mit Fortschritt: *Update wird geladen und eingespielt → Dienst startet neu → Weboberfläche wird geprüft*. Technisch startet es über sudo `n8crosslink-update.service` (als root) → `update.sh --auto`: Quellen holen, Installer im Update-Modus (Abhängigkeiten, Berechtigungen, sudo-Freigaben), Dienst neu starten, Weboberfläche per HTTP prüfen. Antwortet sie nicht, stellt `update.sh` die vorige Version wieder her. Die Seite lädt danach von selbst neu.
+* **Nur neu starten, wenn sich etwas geändert hat (seit 1.31.0, gleiche Regel in allen N8schicht-Projekten):** Der Installer bildet im
+  Update-Modus vor und nach dem Kopieren eine Prüfsumme über Programm (`n8crosslink/`), `requirements.txt`, installierte Python-Pakete,
+  den N8schicht-Vocoder, die systemd-Unit samt Drop-ins und die Vocoder-Einstellung. Ist alles gleich (z. B. ein reines Doku-Update) und
+  der Dienst läuft, **startet n8crosslink nicht neu** – FRN, DMR und Zello bleiben verbunden („Programm unverändert – n8crosslink läuft weiter“).
 * Ergebnis unter **Admin → System → ⬆️ Update** (Kachel *Update-Protokoll*) (*erfolgreich* oder *zurückgenommen*), gespeichert in `data/update.result` – dasselbe Format wie in den anderen N8schicht-Projekten.
 * Ersatzweg ohne sudo: `n8crosslink-update.path` reagiert auf `data/update.request`.
 

@@ -44,6 +44,8 @@ def nets_label(cfg: dict) -> str:
 
 def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
     db: Database = bridge.db
+    # 🔗 links of the N8 network: the portal of the adn-frn-server sends them with every feed request – on top of the link menu
+    netlinks = n8feed.NetLinks(os.path.join(os.path.dirname(os.path.abspath(db.path)), "n8net.json"))
     app = FastAPI(title="N8 Crosslink", version=__version__,
                   **{"docs_url": None, "redoc_url": None, "openapi_url": None, **_sec.FASTAPI_KWARGS})
 
@@ -261,7 +263,8 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
         sn = g.get("server_name") or ""
         return {"title": g.get("title"), "server_name": sn if sees_all(request) else public.text(sn), "announcement": g.get("announcement"),
                 "nets": [k for k, _ in NET_LABELS if (cfg.get(k) or {}).get("enabled")], "nets_label": nets_label(cfg),
-                "links": g.get("links", []), "version": __version__, "routes": bridge.cfg["routes"]}
+                "links": g.get("links", []), "net_links": netlinks.items(n8feed.is_local(request.client.host if request.client else "")),
+                "version": __version__, "routes": bridge.cfg["routes"]}
 
     # ------------------------------------------------------------ 📰 Portal-Feed für den adn-frn-server (n8feed.py)
     feed_replay = n8feed.Replay()
@@ -304,7 +307,7 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
         key = str(g.get("portal_feed_key") or "") if g.get("portal_feed") else ""
         raw = await request.body()
         try:
-            blob = await asyncio.to_thread(n8feed.answer_request, raw, key, feed_replay, feed_summary)
+            blob = await asyncio.to_thread(n8feed.answer_request, raw, key, feed_replay, feed_summary, netlinks.store)
         except n8feed.FeedError as e:
             await asyncio.sleep(1.0)
             return JSONResponse({"detail": str(e)}, status_code=403 if key else 404)

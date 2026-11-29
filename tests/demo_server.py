@@ -80,7 +80,7 @@ async def main(port: int) -> None:
     await r.setup()
     await web.TCPSite(r, "127.0.0.1", sim.ZELLO_PORT).start()
 
-    db = Database(os.path.join(tempfile.mkdtemp(), "demo.db"))
+    db = Database(os.path.join(os.environ.get("N8X_DEMO_DIR") or tempfile.mkdtemp(), "demo.db"))
     db.save_section("general", {"title": "N8 Crosslink", "server_name": "crosslink.die-n8schicht.de", "hang_time_ms": 400})
     db.save_section("frn", {"server": "127.0.0.1", "port": sim.FRN_PORT, "email": "n8xlink@die-n8schicht.de", "password": "x",
                             "net": "Krabbelgruppe", "sysman_server": "127.0.0.1", "sysman_port": 20025})

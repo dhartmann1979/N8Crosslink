@@ -2,6 +2,33 @@
 
 Alle Änderungen an N8 Crosslink. Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.31.0] – 2026-11-29
+
+### 🔗 Die N8-Systeme über Kreuz im Link-Menü · ⚡ Update startet nur neu, wenn sich etwas geändert hat · 🌙 N8schicht-Logo-Set
+
+**🔗 Link-Menü über Kreuz (wie Master & Backup)**
+- Holt die Portal-Seite eines adn-frn-server (ab 2.39.0) die Live-Daten dieses Crosslinks, schickt sie die **Links des N8-Netzes** mit: das
+  Portal selbst (bei Master & Backup beide) und alle anderen Systeme mit Widget (HBlink4 DMR, N8 Hotspot, N8 Gateway).
+- Sie stehen **oben im Link-Menü**, jeweils mit dem **Logo des Systems** (Mini-Badge aus dem N8schicht-Logo-Set). Die eigenen Links folgen
+  nach einer Trennlinie, doppelte Adressen nur einmal. `/api/info` liefert sie als `net_links`.
+- Nur aus einer gültigen, mit dem Sync-Schlüssel verschlüsselten Anfrage; geprüft (bekannte Systeme, nur http/https, höchstens 8),
+  gespeichert in `data/n8net.json`, nach 24 h ohne Abruf wieder weg. LAN-Adressen sehen nur Besucher aus dem LAN.
+- `n8crosslink/n8feed.py` (in allen N8-Systemen gleich): `answer_request(…, on_data)`, `links_from()`, `NetLinks`.
+
+**⚡ Update: Neustart nur, wenn sich etwas geändert hat (gleiche Regel in allen N8schicht-Projekten)**
+- Der Installer (Update-Modus) vergleicht vor und nach dem Kopieren: Programm, `requirements.txt`, installierte Python-Pakete, Vocoder-
+  Bibliothek, systemd-Unit samt Drop-ins und Vocoder-Einstellung. Unverändert und der Dienst läuft → **kein Neustart**, alle Netze bleiben
+  verbunden. Sonst wie bisher Neustart mit Prüfung der Weboberfläche und Rückkehr zur vorigen Version, wenn sie nicht antwortet.
+- `scripts/n8-admin.sh` (Keep-Alive) auf dem Stand des N8 Admin-Kits mit `restart-plan` und Neustart nur geänderter Dienste.
+
+**🌙 N8schicht-Logo-Set**
+- `n8crosslink/web/static/n8logos/`: für jedes N8schicht-System Icon (512×512), breites Logo (1200×360), Symbol und Mini-Badge als SVG –
+  erzeugt mit `tools/n8logos/make.py` im adn-frn-server, gleich in allen Projekten.
+
+**Doku & Tests**
+- [`docs/KONFIGURATION.md`](docs/KONFIGURATION.md) (Link-Menü), [`docs/BETRIEB.md`](docs/BETRIEB.md) (Update), Bild `links-n8-netz.png`.
+- Test `test_portal_feed.py::test_network_links_across`; `tests/demo_server.py` kann mit `N8X_DEMO_DIR` einen festen Datenordner nutzen.
+
 ## [1.30.0] – 2026-11-27
 
 ### ⚡ Pegel und Audio-Spektrum in Echtzeit, Spektrum über den ganzen Bereich 0–4 kHz

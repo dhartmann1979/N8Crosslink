@@ -5,8 +5,9 @@
 #    n8-admin.sh check-perms [--json]   Berechtigungen und sudo prüfen, nichts ändern (Rückgabe 1 = Fehler)
 #    n8-admin.sh fix-perms              prüfen → gezielt korrigieren (auch sudo) → erneut prüfen
 #    n8-admin.sh sudo-setup             sudo-Freigaben fürs Webinterface schreiben (mit visudo geprüft)
-#    n8-admin.sh update [--auto]        neue Version holen (nur vorspulen), Abhängigkeiten, Rechte, Neustart,
-#                                       Prüfung der Weboberfläche – sonst zurück auf den alten Stand
+#    n8-admin.sh update [--auto]        neue Version holen (nur vorspulen), Abhängigkeiten, Rechte, Neustart NUR der Dienste,
+#                                       für die sich etwas geändert hat, Prüfung der Weboberfläche – sonst zurück
+#    n8-admin.sh restart-plan [ALT NEU] zeigen, welche Dienste ein Update von ALT nach NEU neu starten würde (ändert nichts)
 #    n8-admin.sh setup-units            Update-Auslöser <id>-update.path/.service (und Keep-Alive) einrichten
 #    n8-admin.sh setup-keepalive        nur den Keep-Alive-Timer <id>-keepalive.timer einrichten
 #    n8-admin.sh keepalive              eine Runde Keep-Alive (läuft jede Minute per Timer)
@@ -38,6 +39,13 @@ fail() { echo "  ${E}✖ $*${R0}" >&2; exit 1; }
 # Vorgaben – n8-admin.conf überschreibt sie und kann n8_layout / n8_post_update / n8_sudo_extra definieren
 N8_ID=""; N8_NAME=""; N8_MAIN_UNIT=""; N8_UNITS=(); N8_DATA_DIRS=(); N8_SECRETS=(); N8_GROUPS=(); N8_HEALTH_URL=""
 N8_WRITABLE_IN_APP=(); N8_EXTRA_OWNED=(); N8_DATA_MODE=750; N8_RESTART_UNITS=()
+# Neustart nach dem Update (seit Kit 2026-11-29): nur Dienste, für die sich etwas geändert hat – alle anderen laufen weiter.
+#   N8_RESTART_PATHS  „unit|pfad …“  Programmdateien des Dienstes (relativ zum Programmverzeichnis; „ordner/“ = alles darin,
+#                     Muster wie *.py erlaubt, „-“ = keine). Ohne Eintrag zählt jede Datei außer N8_RESTART_IGNORE.
+#   N8_RESTART_WATCH  „unit|datei …“ Dateien außerhalb von git (erzeugte Konfiguration, Programme, Java …): ändern sie sich
+#                     während des Updates, startet der Dienst neu. Seine systemd-Unit und ihre Drop-ins zählen immer.
+#   n8_need_restart UNIT …          aus n8_post_update: diesen Dienst auf jeden Fall neu starten
+N8_RESTART_PATHS=(); N8_RESTART_WATCH=(); N8_RESTART_IGNORE="docs/ tests/ .github/ *.md LICENSE image/ tools/ scripts/ .gitignore"
 # Keep-Alive: Prüfungen „Unit|Art|Ziel|Bezeichnung“ (Art: http = URL antwortet, tcp = host:port nimmt an, fn = Funktion aus der .conf,
 # health = Punkt aus /api/n8/health der Anwendung („URL#punkt“, z. B. Verbindung des Protokolls), unit = nur „läuft“), Dienste mit Verbindungen nach draußen (nach einem Internet-Ausfall neu starten), Gegenstellen fürs Internet
 N8_KA_CHECKS=(); N8_KA_NET_UNITS=(); N8_KA_NET_HOSTS="1.1.1.1:443 9.9.9.9:443 github.com:443"
@@ -49,7 +57,7 @@ N8_CRASH_UNITS=(); N8_CRASH_KEEP=300
 N8_WEB_UNIT=""      # Dienst des Webinterfaces – muss sudo dürfen (NoNewPrivileges=no); leer = N8_MAIN_UNIT
 N8_APP_GROUP=root   # Gruppe des Programmverzeichnisses (z. B. die des Dienstes, wenn „andere“ gar nichts lesen sollen)
 APP=""; SVC_USER=""; STATE_DIR=""
-n8_layout() { :; }; n8_post_update() { :; }; n8_sudo_extra() { :; }; n8_check_extra() { :; }; n8_fix_extra() { :; }; n8_restart() { local u; for u in "${N8_RESTART_UNITS[@]}"; do systemctl restart "$u" || true; done; }
+n8_layout() { :; }; n8_post_update() { :; }; n8_sudo_extra() { :; }; n8_check_extra() { :; }; n8_fix_extra() { :; }; n8_restart() { n8_restart_changed; }
 # shellcheck source=/dev/null
 . "$CONF"
 unit_val() { sed -n "s/^$2=//p" "/etc/systemd/system/$1" 2>/dev/null | head -1; }
@@ -655,6 +663,74 @@ repair() {
   warn "$after Fehler ließen sich nicht automatisch korrigieren:"; perm_report fehler; return 1
 }
 
+# ---------------------------------------------------------------- Neustart nur geänderter Dienste
+declare -A N8_RS_SUM=(); N8_RS_FORCE=(); N8_RS_DONE=(); N8_OLD=""; N8_NEW=""; RS_FILES=()
+n8_need_restart() { N8_RS_FORCE+=("$@"); }
+rs_watch() {   # rs_watch UNIT – Unit-Datei, Drop-ins und N8_RESTART_WATCH des Dienstes
+  local u="$1" e f
+  echo "/etc/systemd/system/$u"
+  for f in /etc/systemd/system/"$u".d/*.conf; do if [[ -e "$f" ]]; then echo "$f"; fi; done
+  for e in "${N8_RESTART_WATCH[@]}"; do if [[ "${e%%|*}" == "$u" ]]; then tr ' ' '\n' <<<"${e#*|}"; fi; done
+  return 0
+}
+rs_sum() {
+  local f
+  { while IFS= read -r f; do if [[ -n "$f" && -f "$f" ]]; then echo "== $f"; cat -- "$f" 2>/dev/null || true; fi; done < <(rs_watch "$1"); } \
+    | md5sum | cut -c1-32
+}
+rs_snapshot() { local u; N8_RS_SUM=(); N8_RS_FORCE=(); N8_RS_DONE=(); for u in "${N8_RESTART_UNITS[@]}"; do N8_RS_SUM[$u]="$(rs_sum "$u")"; done; }
+rs_match() { if [[ "$2" == */ ]]; then [[ "$1" == "$2"* ]]; else [[ "$1" == $2 ]]; fi; }   # rs_match DATEI MUSTER
+rs_file_for() {   # rs_file_for UNIT – erste geänderte Programmdatei des Dienstes (aus RS_FILES), Rückgabe 1 = keine
+  local u="$1" e f p paths="" have=0 ign
+  for e in "${N8_RESTART_PATHS[@]}"; do [[ "${e%%|*}" == "$u" ]] && { paths="${e#*|}"; have=1; }; done
+  for f in "${RS_FILES[@]}"; do
+    [[ -n "$f" ]] || continue
+    if (( have )); then
+      for p in $paths; do [[ "$p" == - ]] && continue; rs_match "$f" "$p" && { echo "$f"; return 0; }; done
+    else
+      ign=0; for p in $N8_RESTART_IGNORE; do rs_match "$f" "$p" && { ign=1; break; }; done
+      (( ign )) || { echo "$f"; return 0; }
+    fi
+  done
+  return 1
+}
+rs_files() { RS_FILES=(); [[ -n "$1" && -n "$2" && "$1" != "$2" ]] && mapfile -t RS_FILES < <(git_ diff --name-only "$1" "$2" 2>/dev/null); return 0; }
+rs_why() {   # rs_why UNIT – warum der Dienst neu starten muss (leer = muss nicht)
+  local u="$1" f
+  if f="$(rs_file_for "$u")"; then echo "Programm geändert: $f"; return 0; fi
+  [[ -n "${N8_RS_SUM[$u]:-}" && "${N8_RS_SUM[$u]}" != "$(rs_sum "$u")" ]] && { echo "systemd-Unit oder Konfiguration geändert"; return 0; }
+  [[ " ${N8_RS_FORCE[*]} " == *" $u "* ]] && { echo "von den Nacharbeiten verlangt"; return 0; }
+  if ! systemctl is-active -q "$u" 2>/dev/null; then
+    { [[ "$u" == "$N8_WEB_UNIT" || "$u" == "$N8_MAIN_UNIT" ]] || systemctl is-enabled -q "$u" 2>/dev/null; } && echo "lief nicht"
+  fi
+  return 0
+}
+n8_restart_changed() {   # startet nur die Dienste aus N8_RESTART_UNITS neu, für die sich etwas geändert hat
+  local u why n=0
+  rs_files "$N8_OLD" "$N8_NEW"
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  for u in "${N8_RESTART_UNITS[@]}"; do
+    why="$(rs_why "$u")"
+    if [[ -n "$why" ]]; then
+      info "Neustart $u – $why"; systemctl restart "$u" || warn "Neustart von $u fehlgeschlagen"; N8_RS_DONE+=("$u"); n=$((n + 1))
+    else
+      ok "$u unverändert – läuft weiter"
+    fi
+  done
+  (( n )) || info "kein Dienst musste neu starten"
+  return 0
+}
+restart_plan() {   # restart-plan [ALT NEU] – nur anzeigen (ALT/NEU: Commits; ohne = letzter Stand gegen origin)
+  local old="${1:-HEAD}" new="${2:-}" u why
+  [[ -n "$new" ]] || { git_ fetch -q --no-tags origin "refs/heads/$(git_ rev-parse --abbrev-ref HEAD)" 2>/dev/null || true; new="FETCH_HEAD"; }
+  old="$(git_ rev-parse "$old")"; new="$(git_ rev-parse "$new" 2>/dev/null || echo "$old")"
+  rs_files "$old" "$new"; rs_snapshot
+  echo "Änderungen ${old:0:7} → ${new:0:7}: ${#RS_FILES[@]} Datei(en)"
+  for u in "${N8_RESTART_UNITS[@]}"; do
+    why="$(rs_why "$u")"; [[ -n "$why" ]] && echo "  ↻ $u – $why" || echo "  ✔ $u läuft weiter"
+  done
+}
+
 # ---------------------------------------------------------------- Update
 git_() { git -c "safe.directory=$APP" -c core.hooksPath=/dev/null -c protocol.ext.allow=never -C "$APP" "$@"; }
 health() {   # Webinterface lebt? Jede HTTP-Antwort zählt (auch 301/401/403 – Weiterleitung auf HTTPS, Anmeldung nötig);
@@ -688,6 +764,7 @@ do_update() {
   echo "=== $N8_NAME: Update gestartet $(date '+%d.%m.%Y %H:%M:%S') ==="
   [[ -n "$(git_ rev-parse --git-dir 2>/dev/null)" ]] || { result false "?" "?" "kein git-Checkout in $APP"; fail "$APP ist kein git-Checkout"; }
   branch="$(git_ rev-parse --abbrev-ref HEAD)"; old="$(git_ rev-parse HEAD)"; old_ver="$(version_of)"
+  rs_snapshot   # Stand der Units und der beobachteten Dateien vor dem Update – danach startet nur neu, was sich geändert hat
   info "Hole Updates ($branch) …"
   git_ fetch -q --no-tags origin "refs/heads/$branch" || { result false "$old_ver" "?" "git fetch fehlgeschlagen"; fail "git fetch fehlgeschlagen"; }
   # Nur fehlende Dateien (z. B. Doku, LICENSE, .github – ältere Installer kopierten nicht alles, aber das ganze .git):
@@ -706,15 +783,23 @@ do_update() {
   git_ merge -q --ff-only FETCH_HEAD || { result false "$old_ver" "?" "kein Vorspulen möglich (eigene Commits?)"; fail "Kein Vorspulen möglich – lokale Commits?"; }
   new="$(git_ rev-parse HEAD)"; new_ver="$(version_of)"
   info "Version: $old_ver → $new_ver"
+  # 2.34.1: die Projektdaten (n8-admin.conf) der NEUEN Version lesen – sonst liefen Nacharbeiten, die erst mit dieser Version
+  # kommen (z. B. SQLCipher installieren), erst beim übernächsten Update
+  if [[ "$old" != "$new" && -f "$CONF" ]]; then
+    # shellcheck source=/dev/null
+    . "$CONF"; n8_layout
+  fi
   n8_post_update "$old" "$new" || warn "Nacharbeiten mit Fehler"
   fix_perms; setup_units >/dev/null; sudo_setup >/dev/null
   check_perms; grep -q "NoNewPrivileges=yes" <<<"${CK[*]}" && web_unit_dropin
+  N8_OLD="$old"; N8_NEW="$new"
   n8_restart
   if ! health; then
     if [[ "$old" != "$new" ]]; then
       warn "Version $new_ver antwortet nicht – zurück auf $old_ver (${old:0:7})"
       git_ update-index -q --refresh >/dev/null 2>&1 || true; rm -f "$APP/.git/index.lock"
       git_ reset -q --keep "$old" 2>/dev/null || git_ reset -q --hard "$old" || git_ checkout -q -f "$old" || warn "Zurücksetzen fehlgeschlagen – bitte auf der Konsole: git -C $APP reset --hard ${old:0:7}"
+      N8_OLD="$new"; N8_NEW="$old"; N8_RS_FORCE+=("${N8_RS_DONE[@]}")   # was eben neu gestartet wurde, startet mit dem alten Stand wieder
       n8_post_update "$new" "$old" || true; fix_perms; n8_restart
       health && info "$old_ver läuft wieder" || warn "auch $old_ver antwortet nicht"
     fi
@@ -905,7 +990,7 @@ ka_write() {   # ka_write zeit modus zeilen [netz heartbeat neustarts]
 }
 
 # ---------------------------------------------------------------- Aufruf
-[[ $EUID -eq 0 ]] || fail "Bitte als root starten: sudo $SELF ${1:-}"
+[[ $EUID -eq 0 || "${1:-}" == restart-plan ]] || fail "Bitte als root starten: sudo $SELF ${1:-}"
 case "${1:-}" in
   check-perms)
     check_perms
@@ -923,5 +1008,6 @@ case "${1:-}" in
   crashes) crash_show ;;
   crashes-clear) crash_clear ;;
   update) do_update "${2:-}" ;;
-  *) echo "Aufruf: $SELF check-perms [--json] | fix-perms | sudo-setup | setup-units | setup-keepalive | keepalive | setup-crashwatch | crash-hook UNIT | crashes | update [--auto]"; exit 2 ;;
+  restart-plan) restart_plan "${2:-}" "${3:-}" ;;
+  *) echo "Aufruf: $SELF check-perms [--json] | fix-perms | sudo-setup | setup-units | setup-keepalive | keepalive | setup-crashwatch | crash-hook UNIT | crashes | update [--auto] | restart-plan [ALT NEU]"; exit 2 ;;
 esac

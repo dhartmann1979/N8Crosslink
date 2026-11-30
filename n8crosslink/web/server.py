@@ -116,6 +116,48 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
     async def theme_get() -> dict:
         return {"theme": _theme(bridge.cfg["general"].get("theme"))}
 
+    # ------------------------------------------------------------ ⚖️ Impressum & Datenschutz (N8 Legal, gleich in allen N8-Systemen)
+    from . import n8_legal as _n8legal
+    legal = _n8legal.N8Legal(lambda: json.loads(db.meta_get("n8.legal") or "null"),
+                             lambda d: db.meta_set("n8.legal", json.dumps(d, ensure_ascii=False)),
+                             system="N8 Crosslink", features={"accounts", "radio", "avatars", "zello", "stats"})
+
+    def _legal_page(kind: str) -> HTMLResponse:
+        return HTMLResponse(legal.page(kind, css=[f"/static/{x}?v={__version__}" for x in ("crosslink.css", "n8-theme.css", "n8-light.css", "n8-kit.css")],
+                                       js=[f"/static/n8-theme.js?v={__version__}"], title=bridge.cfg["general"].get("title", "N8 Crosslink"),
+                                       icon="/static/n8crosslink-favicon.svg"), headers={"Cache-Control": "no-cache"})
+
+    @app.get("/impressum", response_class=HTMLResponse)
+    async def impressum_page() -> HTMLResponse:
+        return _legal_page("impressum")
+
+    @app.get("/datenschutz", response_class=HTMLResponse)
+    async def datenschutz_page() -> HTMLResponse:
+        return _legal_page("datenschutz")
+
+    @app.get("/api/legal")
+    async def legal_public() -> dict:
+        return legal.public()
+
+    @app.get("/api/admin/legal")
+    async def legal_get(_: str = Depends(require_admin)) -> dict:
+        return legal.admin_get()
+
+    @app.post("/api/admin/legal")
+    async def legal_set(data: dict = Body(...), u: str = Depends(require_admin)) -> dict:
+        try:
+            r = legal.admin_set(data.get("data") or {})
+        except _n8legal.LegalError as e:
+            raise HTTPException(400, str(e))
+        bridge.router.event("info", f"Einstellungen: Impressum & Datenschutz gespeichert durch {u}")
+        return r
+
+    @app.post("/api/admin/legal/reset")
+    async def legal_reset(u: str = Depends(require_admin)) -> dict:
+        r = legal.admin_reset()
+        bridge.router.event("info", f"Einstellungen: Impressum & Datenschutz zurückgesetzt durch {u}")
+        return r
+
     @app.post("/api/admin/theme")
     async def theme_save(data: dict = Body(...), _: str = Depends(require_admin)) -> dict:
         t = _theme(data.get("theme"))

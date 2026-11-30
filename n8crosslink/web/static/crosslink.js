@@ -545,6 +545,7 @@ async function loadMe() {
     ],
   });
   if (S.me.user) checkCrashes(before === false);      // gerade angemeldet: neue Abstürze sofort zeigen
+  if (S.me.user) checkLegal(); else { const lb = $('#legalBanner'); if (lb) lb.hidden = true; }
 }
 async function loadInfo() {
   const i = await api('/api/info');
@@ -656,6 +657,8 @@ const SCHEMA = {
   vocoder: { title: '🎛️ Vocoder', custom: renderVocoder },
   ids: { title: '🗂️ ID-Listen & Avatare', custom: renderIds },
   appearance: { title: '🎨 Aussehen', custom: renderAppearance },
+  legal: { title: '⚖️ Impressum & Datenschutz', custom: () => { const el = $('#adminBody'); el.classList.remove('card');
+    return N8Legal.view(el, { req: legalReq, toast: m => toast(m), onChange: checkLegal }); } },
   backup: { title: '💾 Backup & Neuanfang', custom: renderBackup },
   users: { title: '👥 Benutzer', custom: () => accessView('users') },
   sessions: { title: '🔑 Sitzungen', custom: () => accessView('sessions') },
@@ -670,7 +673,7 @@ const SCHEMA = {
   'sys-crashes': { title: '💥 Abstürze', custom: () => sysView('crashes') },
 };
 // Admin-Menü: derselbe Baum wie in allen N8-Systemen (N8 Kit) – Betrieb · Benutzer & Zugang · Darstellung · Netz & Domains · System
-const ADMIN_GROUPS = [['betrieb', ['general', 'routes', 'audio', 'frn', 'dmr', 'zello', 'vocoder', 'ids']], ['zugang', ['users', 'sessions', 'audit']], ['darstellung', ['appearance']],
+const ADMIN_GROUPS = [['betrieb', ['general', 'routes', 'audio', 'frn', 'dmr', 'zello', 'vocoder', 'ids']], ['zugang', ['users', 'sessions', 'audit']], ['darstellung', ['appearance', 'legal']],
   ['netz', ['ports', 'domains']], ['system', ['system', 'sys-update', 'sys-services', 'sys-perms', 'sys-keepalive', 'sys-crashes', 'backup']]];
 const ADMIN_OLD = { update: 'sys-update' };
 // System → Update, Dienste, Berechtigungen & sudo, Keep-Alive: die N8-Kit-Ansichten, in allen N8-Systemen gleich
@@ -690,6 +693,15 @@ async function checkCrashes(force) {
   const n = d ? d.unacked || 0 : 0;
   if (n !== (S.crashNew || 0)) { S.crashNew = n; if (!$('#tab-admin')?.classList.contains('hidden') && S.me?.user) loadAdmin(); }
 }
+// ⚖️ Impressum & Datenschutz (N8 Legal): Hinweisbalken für Admins, solange nicht bestätigt oder unvollständig; „!“ im Admin-Menü
+const legalReq = (m, u, b) => api(u, m === 'GET' ? {} : { method: m, body: b || {} });
+async function checkLegal() {
+  if (!S.me?.user || !window.N8Legal) return;
+  let d; try { d = await api('/api/admin/legal'); } catch (e) { return; }
+  const w = !!(d.warnings || []).length;
+  if (w !== !!S.legalWarn) { S.legalWarn = w; if (!$('#tab-admin')?.classList.contains('hidden')) loadAdmin(); }
+  N8Legal.banner($('#legalBanner'), { req: legalReq, onOpen: () => { S.adminSec = 'legal'; showTab('admin'); } });
+}
 function crashAcked() { if (S.crashNew) { S.crashNew = 0; if (!$('#tab-admin')?.classList.contains('hidden')) loadAdmin(); } }
 
 async function loadAdmin() {
@@ -698,7 +710,8 @@ async function loadAdmin() {
   S.adminSec = ADMIN_OLD[S.adminSec] || S.adminSec;
   if (!SCHEMA[S.adminSec]) S.adminSec = 'general';
   N8Kit.nav.tree($('#adminNav'), ADMIN_GROUPS.map(([g, ids]) => ({ id: g, label: N8Kit.nav.GROUPS[g], items: ids.map(id => ({ id, label: SCHEMA[id].title,
-      ...(id === 'sys-crashes' && S.crashNew ? { badge: String(S.crashNew), badgeClass: 'bad' } : {}) })) })),
+      ...(id === 'sys-crashes' && S.crashNew ? { badge: String(S.crashNew), badgeClass: 'bad' } : {}),
+      ...(id === 'legal' && S.legalWarn ? { badge: '!', badgeClass: 'warn' } : {}) })) })),
     { active: S.adminSec, key: 'n8x-admin', onSelect: id => { S.adminSec = id; loadAdmin(); } });
   $('#adminBody').classList.add('card'); $('#adminBody').classList.remove('n8-sys');
   const sec = SCHEMA[S.adminSec];

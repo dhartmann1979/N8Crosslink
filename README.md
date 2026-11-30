@@ -40,6 +40,7 @@ Alles läuft in **einem** Python-Dienst mit Live-Dashboard und Adminportal – i
 | 💾 **Backup** | Alles als vollständig verschlüsselte Datei zum Download (AES-256-GCM). **Der Schlüssel ist das Superadmin-Passwort – im Passwortsafe aufbewahren!** Wiederherstellen im Webinterface, per CLI oder direkt im Installer. |
 | ♻️ **Neuanfang** | Zurücksetzen im Webinterface (Verlauf / Einstellungen / alles) und `uninstall.sh` mit „Daten behalten“ oder „komplett entfernen“, inkl. Wiedereinschalten der alten Dienste |
 | 📊 **Dashboard** | On-Air-Anzeige mit Pegel und Zeit, Netzkarten mit RX/TX – **LEDs: 🔴 Rot = Senden, 🟣 Magenta = Empfangen, 🟢 Grün = Dienst ok** –, Last Heard, FRN-Raumliste, Ereignisse, Statistik (Heute … 90 Tage) |
+| ⚖️ **Impressum & Datenschutz** | `/impressum` und `/datenschutz`, in jeder Fußzeile verlinkt; im Adminpanel unter 🎨 Darstellung pflegbar (Vorlage oder eigener Text), Hinweisbalken solange nicht bestätigt – [Anleitung](docs/IMPRESSUM-DATENSCHUTZ.md) |
 | ⚙️ **Adminportal** | Baum-Menü und Bereich *System* wie in allen N8-Systemen, alle Einstellungen in SQLite, **👥 Benutzer & 🔑 Sitzungen** wie in HBlink4 (Rollen, gesperrt, letzte Anmeldung, Sitzungen beenden; **eigenes Passwort ändern – auch als Superadmin** über 🔑 im Benutzermenü), **🌐 Netz, Ports & Domains** (alle Ports, Let's-Encrypt-Domains) an einer Stelle, Bridge-/Dienst-Neustart, ID-Datenbank-Update, Export/Import |
 | 🔊 **Sprachansage & Sprechername** | Optional: Computerstimme sagt das Rufzeichen am Anfang des Durchgangs an (espeak-ng, Buchstaben oder NATO, je Zielnetz). Sprechername als FRN-Textnachricht – öffentlich oder **privat nur an ausgewählte Stationen** |
 | 🐕 **Watchdogs** | Jede Verbindung (FRN, DMR, Zello) baut sich nach einem Abbruch selbst neu auf; zusätzlich baut ein Watchdog ein Netz komplett neu auf, wenn es zu lange offline bleibt oder seine Verbindungsschleife stirbt. Der Vocoder wird bei Ausfall neu geöffnet (AMBEserver im Lockstep mit neuem Socket nach jedem Timeout), und der systemd-Watchdog startet den Dienst neu, falls er hängt. **💓 Keep-Alive** von außen (jede Minute als root): prüft jedes Netz, startet nach 5 Minuten Ausfall neu, erkennt Internet-Ausfälle, meldet sich bei Uptime Kuma / Healthchecks.io |
@@ -129,6 +130,7 @@ Senden in die Netze:
 * [Sicherheit, neun Sprachen & N8 Kit (gemeinsam mit HBlink4, adn-frn-server, N8-HotSpot)](docs/SICHERHEIT.md)
 * [Backup & Wiederherstellung](docs/BACKUP.md)
 * [Deinstallation & von vorn beginnen](docs/DEINSTALLATION.md)
+* [⚖️ Impressum & Datenschutz: Angaben des Betreibers, Datenschutzerklärung](docs/IMPRESSUM-DATENSCHUTZ.md)
 * [Branding & Site-Icons](docs/BRANDING.md)
 * [Fehlersuche](docs/FEHLERSUCHE.md)
 * [Changelog](CHANGELOG.md)
@@ -146,3 +148,7 @@ Startet einen simulierten FRN-Server, einen simulierten HBlink-Master, einen sim
 **GPL-3.0-or-later** (siehe [LICENSE](LICENSE); bis Version 1.5 GPL-2.0). Die DMR-Fehlerschutzroutinen (BPTC, RS(12,9), Golay, QR, Embedded LC, Talker Alias) sind ein Python-Port aus [MMDVMHost](https://github.com/g4klx/MMDVMHost) von G4KLX; das FRN-Protokoll folgt dem FRN-Modul von [SvxLink](https://github.com/sm0svx/svxlink). Der **N8schicht-Vocoder** ist ein Fork des Software-Codecs aus [DroidStar](https://github.com/nostar/DroidStar) von Doug McLain (GPL-3.0-or-later); Quellen, Herkunft und Änderungen in [`third_party/n8schicht-vocoder`](third_party/n8schicht-vocoder/).
 
 © Die N8schicht
+
+---
+
+⚖️ [Impressum](IMPRESSUM.md)

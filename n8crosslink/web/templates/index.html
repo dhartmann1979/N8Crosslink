@@ -36,6 +36,7 @@
   <script src="/static/n8-theme.js?v={{ version }}"></script>
   <script>N8Theme.apply({{ theme|tojson }});</script>
   <script src="/static/n8-kit.js?v={{ version }}"></script>
+  <script src="/static/n8-legal.js?v={{ version }}"></script>
   <script src="/static/i18n-crosslink.js?v={{ version }}"></script>
 </head>
 <body>
@@ -91,6 +92,8 @@
     <button class="btn" id="pwChangeBtn">Passwort ändern</button></div>
   <!-- Update-Hinweis (N8 Kit): nur für angemeldete Admins -->
   <div class="n8-upd" id="updateBanner" hidden></div>
+  <!-- ⚖️ N8 Legal: Admins, solange Impressum & Datenschutz nicht bestätigt oder unvollständig sind -->
+  <div id="legalBanner" hidden></div>
   <div class="banner" id="announceBanner" hidden>📢 <span class="grow" id="announceText"></span></div>
 
   <!-- ============================== LIVE ============================== -->

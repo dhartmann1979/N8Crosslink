@@ -307,3 +307,8 @@ API: `GET/POST /api/admin/ports`, `POST /api/admin/ports/apply` (nur angemeldete
 
 ## 👥 Benutzer · 🖥️ System
 Benutzer anlegen/löschen/Passwort ändern. Unter **System**: **🧩 Dienste** (N8 Crosslink, Update-Auslöser, erkannte alte Dienste wie svxlink/mmdvm_bridge/Zello-Bridge) schlank mit Status, Autostart-Schalter und Starten/Stoppen/Neu starten; **🔐 Berechtigungen & sudo** (zeigt, was nicht stimmt, **🛠️ Korrigieren** repariert und prüft erneut); **💓 Keep-Alive**; **🛠️ Bridge & Ereignisse** mit **Server neu starten** (falls bei der Installation erlaubt), Bridge neu starten (nur die Netze), Dienst neu starten, ID-Listen aktualisieren, Konfiguration exportieren/importieren (ohne Passwörter), Ereignisprotokoll. Siehe [BETRIEB.md](BETRIEB.md).
+
+## ⚖️ Impressum & Datenschutz
+
+Name, Anschrift und Kontakt des Betreibers sowie die Datenschutzerklärung (Vorlage oder eigener Text) – öffentlich unter `/impressum` und `/datenschutz`, in jeder Fußzeile verlinkt. Einzelheiten: [Impressum & Datenschutz](IMPRESSUM-DATENSCHUTZ.md).
+

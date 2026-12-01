@@ -7,6 +7,7 @@ import base64
 import glob
 import json
 import os
+import random
 import time
 from pathlib import Path
 
@@ -120,7 +121,19 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
     from . import n8_legal as _n8legal
     legal = _n8legal.N8Legal(lambda: json.loads(db.meta_get("n8.legal") or "null"),
                              lambda d: db.meta_set("n8.legal", json.dumps(d, ensure_ascii=False)),
-                             system="N8 Crosslink", features={"accounts", "radio", "avatars", "zello", "stats"})
+                             system="N8 Crosslink", features={"accounts", "radio", "avatars", "zello", "stats"},
+                             # N8 Legal 1.1: Angaben standardmäßig vom N8-Portal übernehmen (abschaltbar mit „Eigene Angaben“)
+                             sync_load=lambda: json.loads(db.meta_get("n8.legal.sync") or "null"),
+                             sync_save=lambda d: db.meta_set("n8.legal.sync", json.dumps(d, ensure_ascii=False)))
+    app.state.legal = legal
+    # 📰 N8 Ticker: Schlagzeilen des Portals (gleiche Adresse wie die Quelle von Impressum & Datenschutz) über diesen Server
+    from . import n8_ticker as _n8ticker
+    ticker = _n8ticker.N8Ticker(lambda: legal.sync_state().get("url") or _n8legal.DEFAULT_SOURCE)
+    app.state.ticker = ticker
+
+    @app.get("/api/n8/ticker")
+    async def n8_ticker_get() -> JSONResponse:
+        return JSONResponse(await asyncio.to_thread(ticker.get), headers={"Cache-Control": "public, max-age=60"})
 
     def _legal_page(kind: str) -> HTMLResponse:
         return HTMLResponse(legal.page(kind, css=[f"/static/{x}?v={__version__}" for x in ("crosslink.css", "n8-theme.css", "n8-light.css", "n8-kit.css")],
@@ -151,6 +164,47 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
             raise HTTPException(400, str(e))
         bridge.router.event("info", f"Einstellungen: Impressum & Datenschutz gespeichert durch {u}")
         return r
+
+    @app.get("/api/legal/export")
+    async def legal_export(request: Request) -> Response:
+        """N8 Legal 1.1: Angaben für andere N8-Systeme – mit ETag; unverändert → 304 ohne Inhalt."""
+        exp = legal.export()
+        tag = legal.etag(exp)
+        hdr = {"ETag": tag, "Cache-Control": "no-cache"}
+        if tag in [x.strip() for x in (request.headers.get("if-none-match") or "").split(",")]:
+            return Response(status_code=304, headers=hdr)
+        return Response(json.dumps(exp, ensure_ascii=False), media_type="application/json", headers=hdr)
+
+    @app.post("/api/admin/legal/source")
+    async def legal_source(data: dict = Body(...), u: str = Depends(require_admin)) -> dict:
+        try:
+            r = legal.sync_set(data.get("mode"), data.get("url"))
+        except _n8legal.LegalError as e:
+            raise HTTPException(400, str(e))
+        bridge.router.event("info", "Einstellungen: Impressum & Datenschutz " + (
+            "vom Portal übernehmen" if r["sync"]["mode"] == "portal" else "eigene Angaben") + f" ({r['sync']['url']}) durch {u}")
+        if r["sync"]["mode"] == "portal":
+            res = await asyncio.to_thread(legal.sync)
+            r = dict(legal.admin_get(), last=res)
+        return r
+
+    @app.post("/api/admin/legal/sync")
+    async def legal_sync_now(_: str = Depends(require_admin)) -> dict:
+        res = await asyncio.to_thread(legal.sync)
+        return dict(legal.admin_get(), last=res)
+
+    async def legal_sync_loop() -> None:
+        """Stündlich beim Portal nachsehen – bedingter Abruf, ohne Änderung wird nichts übertragen (304)."""
+        await asyncio.sleep(90 + random.randint(0, 240))
+        while True:
+            try:
+                res = await asyncio.to_thread(legal.sync)
+                if res.get("result") in ("updated", "kept_local"):
+                    bridge.router.event("info", f"Impressum & Datenschutz vom Portal: {res['result']}")
+            except Exception:  # noqa: BLE001
+                pass
+            await asyncio.sleep(3600 + random.randint(0, 300))
+    app.state.legal_sync_loop = legal_sync_loop
 
     @app.post("/api/admin/legal/reset")
     async def legal_reset(u: str = Depends(require_admin)) -> dict:
@@ -316,6 +370,14 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
         n = (name or "").strip()
         return n[len(call):].strip(" ,-") if call and n.upper().startswith(call.upper()) else n
 
+    _st_cache = {"t": 0.0, "v": {}}
+
+    def _today_stats() -> dict:
+        """Zahlen von heute – höchstens alle 10 s aus der Datenbank (der Push fragt die Zusammenfassung jede Sekunde)."""
+        if time.monotonic() - _st_cache["t"] > 10:
+            _st_cache.update(t=time.monotonic(), v=db.stats(_since("today")))
+        return _st_cache["v"]
+
     def feed_summary() -> dict:
         snap = bridge.router.snapshot()
         g = bridge.cfg["general"]
@@ -334,13 +396,28 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
                "where": f"{str(r.get('source') or '').upper()}" + (f" · {r.get('detail')}" if r.get("detail") else ""),
                "ts": r.get("ts_start"), "duration": r.get("duration")}
               for r in public.scrub(db.lh_recent(12)) if r.get("status") != "blocked"][:8]
-        st = db.stats(_since("today"))
+        st = _today_stats()
         status = "ok" if on and len(up) == len(on) else "warn" if up else "down"
         txt = "" if status == "ok" else "offline: " + ", ".join(p.get("label", "") for p in on if not p.get("online"))
         return n8feed.summary("crosslink", g.get("title") or "N8 Crosslink", __version__, status, txt,
                               [("Networks online", f"{len(up)}/{len(on)}"), ("Talks today", st.get("talks", 0)),
                                ("Airtime today", n8feed.fmt_dur(st.get("airtime", 0))), ("Stations today", st.get("stations", 0))],
                               air, lh)
+
+    def _feed_key() -> str:
+        g = db.load_config().get("general") or {}
+        return str(g.get("portal_feed_key") or "") if g.get("portal_feed") else ""
+
+    # ⚡ Push: ändert sich etwas, schickt dieses System die Zusammenfassung selbst ans Portal (höchstens 1× je Sekunde, sonst
+    # alle 5 min ein Lebenszeichen) – das Portal muss dann nur noch alle 15 min fragen. Ziel und Takt kommen mit jeder Anfrage.
+    pusher = n8feed.Pusher(_feed_key, feed_summary, agent=f"N8 Crosslink/{__version__}")
+    app.state.feed_pusher = pusher
+
+    def feed_data(d: dict) -> None:
+        netlinks.store(d)
+        pusher.note(d)
+        if pusher.target:
+            pusher.start()                       # der kleine Push-Thread läuft erst, wenn ein Portal fragt
 
     @app.post(n8feed.PATH)
     async def portal_feed(request: Request) -> Response:
@@ -349,7 +426,7 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
         key = str(g.get("portal_feed_key") or "") if g.get("portal_feed") else ""
         raw = await request.body()
         try:
-            blob = await asyncio.to_thread(n8feed.answer_request, raw, key, feed_replay, feed_summary, netlinks.store)
+            blob = await asyncio.to_thread(n8feed.answer_request, raw, key, feed_replay, feed_summary, feed_data)
         except n8feed.FeedError as e:
             await asyncio.sleep(1.0)
             return JSONResponse({"detail": str(e)}, status_code=403 if key else 404)

@@ -49,6 +49,36 @@ wer gerade spricht und wohin es geht, Durchgänge, Sprechzeit und Stationen heut
 Der Abruf (`POST /api/n8/feed`) ist mit dem Sync-Schlüssel verschlüsselt, jede Anfrage gilt nur einmal und höchstens 5 Minuten. Es geht nur
 hinaus, was die öffentliche Seite zeigt – keine IP-Adressen, keine Ports, keine Konten. Standard: aus.
 
+#### ⚡ Live per Push – das Widget im Portal ohne Verzögerung (seit 1.33.0)
+
+Bisher hat das Portal alle 30 Sekunden gefragt. Jetzt **meldet sich N8 Crosslink selbst**, sobald sich etwas ändert (jemand spricht, hört auf,
+ein Netz fällt aus):
+
+- Das Portal schickt bei jeder Feed-Anfrage sein **Push-Ziel** mit (`…/api/n8/feed/push`, Widget-Nummer, Takt). N8 Crosslink prüft jede
+  Sekunde die Zusammenfassung und schickt sie **nur bei einer echten Änderung** (höchstens 1× je Sekunde), sonst alle **5 Minuten ein
+  Lebenszeichen**. Das Portal fragt dann nur noch **alle 15 Minuten** – unterm Strich deutlich weniger Verkehr und trotzdem live.
+- Verschlüsselt wie der Abruf (**N8PF1** mit dem Sync-Schlüssel, jede Nachricht nur einmal, höchstens 5 min alt).
+- Nichts einzustellen: Der Push startet, sobald ein Portal (adn-frn-server ab 2.66.0) fragt, und endet 30 Minuten nach der letzten
+  Anfrage. Ist das Portal nicht erreichbar, wartet N8 Crosslink länger (5 s bis 5 min); ältere Portale fragen einfach wie bisher.
+- Die Zahlen von heute kommen höchstens alle 10 Sekunden aus der Datenbank – der Push belastet N8 Crosslink kaum.
+
+#### 📰 News-Ticker des Portals (seit 1.33.0)
+
+<img src="screenshots/n8-ticker.png" alt="News-Ticker unter der Kopfzeile" width="100%">
+
+Unter der Kopfzeile läuft eine schmale Leiste über die ganze Breite mit den **neuesten Schlagzeilen des N8-Portals** (N8 Kit 1.7.0,
+`N8Kit.ticker`). Angeheftete News stehen vorn, wichtige sind orange. Ein Klick öffnet die News im Portal, **„Alle News →“** die
+News-Übersicht. Unter der Maus oder mit der Tastatur hält der Ticker an; bei „Bewegung reduzieren“ steht er still.
+
+<img src="screenshots/n8-ticker-mobil.png" alt="News-Ticker auf dem Handy" width="320">
+
+- **Datenschutz und wenig Verkehr:** Der Browser der Besucher fragt **nicht** beim Portal an. N8 Crosslink holt die Schlagzeilen selbst
+  (`GET /api/n8/ticker`, Baustein `n8_ticker.py`) – **höchstens alle 2 Minuten**, egal wie viele Besucher zusehen, und bedingt
+  (`If-None-Match`, ohne Änderung 304). Ist das Portal nicht erreichbar, bleibt die letzte Liste bis zu einer Stunde stehen.
+- **Adresse:** dieselbe wie die Quelle von Impressum & Datenschutz (Standard `https://www.auf-der-nachtschicht.de`).
+- **Aus:** Schaltet das Portal den Ticker ab (📰 Portal → Einstellungen → *News-Ticker unter der Kopfzeile*) oder gibt es keine News,
+  verschwindet die Leiste.
+
 #### 🔗 Die anderen N8-Systeme im Link-Menü (seit 1.31.0)
 
 ![Link-Menü mit den N8-Systemen](screenshots/links-n8-netz.png)

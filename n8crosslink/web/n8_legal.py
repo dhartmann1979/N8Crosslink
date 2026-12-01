@@ -1,4 +1,4 @@
-"""N8 Legal 1.0 – Impressum und Datenschutzerklärung, gemeinsamer Baustein der N8schicht-Projekte (gleich in allen Repositorys).
+"""N8 Legal 1.1 – Impressum und Datenschutzerklärung, gemeinsamer Baustein der N8schicht-Projekte (gleich in allen Repositorys).
 
 Jede N8-Installation zeigt unter /impressum und /datenschutz die Angaben ihres Betreibers. Die Angaben werden im Adminpanel
 (🎨 Darstellung → ⚖️ Impressum & Datenschutz) gepflegt und als ein JSON-Wert in der (verschlüsselbaren) SQLite-Datenbank des
@@ -16,18 +16,49 @@ Solange die Angaben nicht im Adminpanel bestätigt wurden oder Pflichtangaben fe
     legal.public()                     kurz für die Fußzeile: {"impressum": "/impressum", "datenschutz": "/datenschutz", "operator": …}
     legal.page("impressum" | "datenschutz", css=[…], js=[…], home="/")   vollständige HTML-Seite (serverseitig, ohne JavaScript lesbar)
 
+1.1: Übernahme vom Portal (Standard). Ein N8-System übernimmt die Angaben des Betreibers vom N8-Portal
+(https://www.auf-der-nachtschicht.de), statt sie selbst zu pflegen – abschaltbar mit „Eigene Angaben“. Abgleich per bedingtem Abruf
+(ETag/If-None-Match, Prüfsumme SHA-256): Hat sich am Portal nichts geändert, antwortet es mit 304 und es wird nichts übertragen.
+Die Vorlage der Datenschutzerklärung entsteht weiter auf jedem System aus seinen eigenen Funktionen, übernommen werden nur die Angaben.
+
+    legal = N8Legal(load, save, …, sync_load=lambda: kv("n8.legal.sync"), sync_save=lambda d: kv_set("n8.legal.sync", d))
+    legal.export()                     öffentlich unter GET /api/legal/export (mit ETag, legal.etag()) – jedes System kann Quelle sein
+    legal.sync()                       Abruf bei der Quelle (stündlich und per Knopf), Ergebnis: updated/unchanged/self/local/kept_local/error
+    legal.sync_set(mode, url)          "portal" (übernehmen) oder "local" (eigene Angaben), Adresse der Quelle
+
 Features für die Datenschutz-Vorlage: accounts, radio, avatars, aprs, mail, news, zello, stats, client (App ohne Server).
 Hängt an keinem Web-Framework.
 """
 from __future__ import annotations
 
 import copy
+import hashlib
 import html
+import json
 import re
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
+
+DEFAULT_SOURCE = "https://www.auf-der-nachtschicht.de"     # N8-Portal: Quelle für Impressum und Datenschutz aller N8-Systeme
+EXPORT_PATH = "/api/legal/export"
+MAX_EXPORT = 512 * 1024
+SYNC_DEFAULTS: Dict[str, Any] = {
+    "mode": "",          # "" = noch nicht entschieden (wie portal, beim ersten Abruf wird geprüft), portal, local
+    "url": DEFAULT_SOURCE,
+    "instance": "",      # Kennung dieses Systems (erkennt, ob die Quelle man selbst ist)
+    "remote": None,      # übernommene Angaben
+    "origin": "",        # Kennung des Systems, von dem die Angaben stammen
+    "origin_system": "",
+    "hash": "", "etag": "",
+    "checked": 0, "changed": 0, "error": "",
+    "self": False,       # dieses System ist selbst die Quelle
+}
 
 # Vorgaben: Betreiber von Die N8schicht. Andere Betreiber ändern das im Adminpanel.
 DEFAULTS: Dict[str, Any] = {
@@ -118,29 +149,229 @@ def md(text: str) -> str:
 
 
 # ------------------------------------------------------------------ Hauptklasse
+def _canon(d: Dict[str, Any]) -> str:
+    return json.dumps(d, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def digest(data: Dict[str, Any]) -> str:
+    """Prüfsumme der Angaben (SHA-256 über das sortierte JSON)."""
+    return hashlib.sha256(_canon(data).encode("utf-8")).hexdigest()
+
+
+def clean_url(url: str) -> str:
+    """Adresse der Quelle prüfen: https://host[:port] (http nur für localhost), Pfad wird abgeschnitten."""
+    u = str(url or "").strip()
+    if u and "://" not in u:
+        u = "https://" + u
+    try:
+        p = urllib.parse.urlsplit(u)
+        host = p.hostname or ""
+        port = p.port
+    except ValueError:
+        raise LegalError("Die Adresse des Portals ist ungültig.")
+    local = host in ("localhost", "127.0.0.1", "::1")
+    if p.scheme not in ("https", "http") or not host or (p.scheme == "http" and not local) or p.username or p.password:
+        raise LegalError("Die Adresse des Portals muss mit https:// beginnen (Beispiel: https://www.auf-der-nachtschicht.de).")
+    netloc = (f"[{host}]" if ":" in host else host) + (f":{port}" if port else "")
+    return f"{p.scheme}://{netloc}"
+
+
+def _http_fetch(url: str, headers: Dict[str, str]):
+    """GET → (Status, Header in Kleinbuchstaben, Inhalt). 304 ist kein Fehler."""
+    rq = urllib.request.Request(url, headers={"User-Agent": f"N8Legal/{VERSION}", "Accept": "application/json", **headers})
+    try:
+        with urllib.request.urlopen(rq, timeout=15) as r:      # noqa: S310 – nur http(s), siehe clean_url
+            return r.status, {k.lower(): v for k, v in r.headers.items()}, r.read(MAX_EXPORT + 1)
+    except urllib.error.HTTPError as e:
+        return e.code, {k.lower(): v for k, v in (e.headers or {}).items()}, b""
+
+
 class N8Legal:
     def __init__(self, load: Callable[[], Optional[Dict[str, Any]]], save: Callable[[Dict[str, Any]], None], *,
-                 system: str = "N8-System", features: Iterable[str] = ("accounts",), brand: str = "Die N8schicht"):
+                 system: str = "N8-System", features: Iterable[str] = ("accounts",), brand: str = "Die N8schicht",
+                 sync_load: Optional[Callable[[], Optional[Dict[str, Any]]]] = None,
+                 sync_save: Optional[Callable[[Dict[str, Any]], None]] = None,
+                 fetch: Optional[Callable[[str, Dict[str, str]], Any]] = None, source_url: str = DEFAULT_SOURCE):
         self._load, self._save = load, save
         self.system, self.brand = system, brand
         self.features = set(features)
+        self._sync_load, self._sync_save = sync_load, sync_save
+        self._fetch = fetch or _http_fetch
+        self.source_url = source_url
 
     # ---------------------------------------------------------- Daten
-    def data(self) -> Dict[str, Any]:
+    @staticmethod
+    def _fill(stored: Any) -> Dict[str, Any]:
         d = copy.deepcopy(DEFAULTS)
-        try:
-            stored = self._load() or {}
-        except Exception:                                   # noqa: BLE001 – kaputter Wert: Vorgaben zeigen
-            stored = {}
         if isinstance(stored, dict):
             for k, v in stored.items():
                 if k in DEFAULTS and isinstance(v, type(DEFAULTS[k])):
                     d[k] = v
         return d
 
+    def local_data(self) -> Dict[str, Any]:
+        """Die eigenen, hier gepflegten Angaben."""
+        try:
+            stored = self._load() or {}
+        except Exception:                                   # noqa: BLE001 – kaputter Wert: Vorgaben zeigen
+            stored = {}
+        return self._fill(stored)
+
+    def data(self) -> Dict[str, Any]:
+        """Die gültigen Angaben: vom Portal übernommen oder die eigenen."""
+        st = self.sync_state()
+        if self._inherits(st):
+            return self._fill(st["remote"])
+        return self.local_data()
+
+    # ---------------------------------------------------------- Übernahme vom Portal
+    @property
+    def sync_enabled(self) -> bool:
+        return self._sync_load is not None and self._sync_save is not None
+
+    def sync_state(self) -> Dict[str, Any]:
+        st = copy.deepcopy(SYNC_DEFAULTS)
+        st["url"] = self.source_url
+        if not self.sync_enabled:
+            st["mode"] = "local"
+            return st
+        try:
+            stored = self._sync_load() or {}
+        except Exception:                                   # noqa: BLE001
+            stored = {}
+        if isinstance(stored, dict):
+            for k, v in stored.items():
+                if k in st and (v is None or st[k] is None or isinstance(v, type(st[k]))):
+                    st[k] = v
+        if st["mode"] not in ("", "portal", "local"):
+            st["mode"] = ""
+        return st
+
+    def _store_sync(self, st: Dict[str, Any]) -> None:
+        if self.sync_enabled:
+            self._sync_save({k: st.get(k) for k in SYNC_DEFAULTS})
+
+    def instance(self) -> str:
+        st = self.sync_state()
+        if not st["instance"] and self.sync_enabled:
+            st["instance"] = uuid.uuid4().hex
+            self._store_sync(st)
+        return st["instance"]
+
+    @staticmethod
+    def _inherits(st: Dict[str, Any]) -> bool:
+        return st["mode"] != "local" and not st["self"] and isinstance(st["remote"], dict)
+
+    def inherited(self) -> bool:
+        return self._inherits(self.sync_state())
+
+    def export(self) -> Dict[str, Any]:
+        """Was andere Systeme abrufen (öffentlich – die Angaben stehen ohnehin im Impressum)."""
+        st = self.sync_state()
+        inh = self._inherits(st)
+        payload = self._fill(st["remote"]) if inh else self.local_data()
+        origin = st["origin"] if inh and st["origin"] else self.instance()
+        return {"n8legal": VERSION, "origin": origin, "system": st["origin_system"] if inh and st["origin_system"] else self.system,
+                "hash": digest(payload), "data": payload}
+
+    def etag(self, exp: Optional[Dict[str, Any]] = None) -> str:
+        exp = exp or self.export()
+        return '"n8l-' + hashlib.sha256((exp["origin"] + ":" + exp["hash"]).encode()).hexdigest()[:40] + '"'
+
+    def sync_set(self, mode: Optional[str] = None, url: Optional[str] = None) -> Dict[str, Any]:
+        st = self.sync_state()
+        if not self.sync_enabled:
+            raise LegalError("Die Übernahme vom Portal ist auf diesem System nicht verfügbar.")
+        if mode is not None:
+            if mode not in ("portal", "local"):
+                raise LegalError("Unbekannte Einstellung für die Übernahme.")
+            st["mode"] = mode
+        if url is not None:
+            u = clean_url(url) if str(url).strip() else self.source_url
+            if u != st["url"]:
+                st.update(url=u, etag="", hash="", remote=None, origin="", origin_system="", self=False, error="", checked=0)
+        self._store_sync(st)
+        return self.admin_get()
+
+    def sync(self) -> Dict[str, Any]:
+        """Bei der Quelle nachsehen. Nur wenn sich dort etwas geändert hat, wird übertragen und gespeichert."""
+        st = self.sync_state()
+        if not self.sync_enabled or st["mode"] == "local":
+            return {"result": "local"}
+        own = self.instance()
+        st = self.sync_state()
+        st["checked"] = int(time.time())
+        headers = {"If-None-Match": st["etag"]} if st["etag"] else {}
+        try:
+            status, hdrs, raw = self._fetch(st["url"] + EXPORT_PATH, headers)
+            if status == 304:
+                st["error"] = ""
+                self._store_sync(st)
+                return {"result": "self" if st["self"] else "unchanged"}
+            if status != 200:
+                raise LegalError(f"Das Portal antwortet mit HTTP {status}.")
+            if len(raw or b"") > MAX_EXPORT:
+                raise LegalError("Die Antwort des Portals ist zu groß.")
+            try:
+                exp = json.loads((raw or b"").decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                raise LegalError("Das Portal liefert keine gültigen Angaben (kein N8 Legal ab 1.1?).")
+            if not (isinstance(exp, dict) and isinstance(exp.get("data"), dict) and isinstance(exp.get("origin"), str)
+                    and exp["origin"] and isinstance(exp.get("hash"), str)):
+                raise LegalError("Das Portal liefert keine gültigen Angaben (kein N8 Legal ab 1.1?).")
+            remote = self._fill(exp["data"])
+            if digest(exp["data"]) != exp["hash"] or digest(remote) != exp["hash"]:
+                raise LegalError("Die Prüfsumme der Angaben vom Portal stimmt nicht – nichts übernommen.")
+        except LegalError as e:
+            st["error"] = str(e)
+            self._store_sync(st)
+            return {"result": "error", "error": str(e)}
+        except Exception as e:                              # noqa: BLE001 – Netz, DNS, TLS …
+            st["error"] = f"Portal nicht erreichbar: {getattr(e, 'reason', None) or e}"
+            self._store_sync(st)
+            return {"result": "error", "error": st["error"]}
+        st["error"], st["etag"] = "", str(hdrs.get("etag") or "")
+        if exp["origin"] == own:                            # die Quelle ist dieses System selbst (oder sein Backup)
+            st.update(self=True, remote=None, origin="", origin_system="", hash=exp["hash"])
+            if not st["mode"]:
+                st["mode"] = "portal"
+            self._store_sync(st)
+            return {"result": "self"}
+        st["self"] = False
+        if exp["hash"] == st["hash"] and isinstance(st["remote"], dict) and st["origin"] == exp["origin"]:
+            self._store_sync(st)
+            return {"result": "unchanged"}
+        result = "updated"
+        if not st["mode"]:                                  # erster Abruf nach dem Update: eigene, bestätigte Angaben bleiben
+            mine = self.local_data()
+            keys = ("name", "org", "street", "zip_city", "email")
+            if mine["confirmed"] and any(mine[k].strip().lower() != remote[k].strip().lower() for k in keys):
+                st["mode"], result = "local", "kept_local"
+            else:
+                st["mode"] = "portal"
+        st.update(remote=remote, origin=exp["origin"], origin_system=str(exp.get("system") or "")[:120], hash=exp["hash"],
+                  changed=int(time.time()))
+        self._store_sync(st)
+        return {"result": result}
+
+    def sync_info(self) -> Dict[str, Any]:
+        st = self.sync_state()
+        return {"available": self.sync_enabled, "mode": st["mode"] or "portal", "url": st["url"], "default_url": self.source_url,
+                "inherited": self._inherits(st), "self": st["self"], "checked": st["checked"], "changed": st["changed"],
+                "error": st["error"], "origin_system": st["origin_system"], "hash": st["hash"][:12]}
+
     def warnings(self, d: Optional[Dict[str, Any]] = None) -> List[str]:
-        d = d or self.data()
+        st = self.sync_state()
+        if d is None and self._inherits(st):
+            d = self._fill(st["remote"])
+            w = [] if d["confirmed"] else ["Die Angaben am Portal sind dort noch nicht bestätigt."]
+            if st["error"]:
+                w.append(f"Letzter Abgleich mit dem Portal fehlgeschlagen: {st['error']} – angezeigt wird der zuletzt übernommene Stand.")
+            return w
+        d = d or self.local_data()
         w = []
+        if st["mode"] != "local" and not st["self"] and st["error"] and self.sync_enabled:
+            w.append(f"Impressum und Datenschutz konnten noch nicht vom Portal übernommen werden: {st['error']}")
         if not d["confirmed"]:
             w.append("Impressum und Datenschutzerklärung wurden noch nicht geprüft. Vorbelegt sind die Angaben von "
                      f"{DEFAULTS['name']} ({self.brand}) – wer dieses System selbst betreibt, trägt hier seine eigenen Angaben ein.")
@@ -156,14 +387,18 @@ class N8Legal:
 
     def admin_get(self) -> Dict[str, Any]:
         d = self.data()
-        return {"data": d, "warnings": self.warnings(d), "defaults": DEFAULTS, "template": self.privacy_markdown(d, True),
-                "system": self.system, "features": sorted(self.features), "version": VERSION,
-                "urls": {"impressum": "/impressum", "datenschutz": "/datenschutz"}}
+        return {"data": d, "local": self.local_data(), "warnings": self.warnings(), "defaults": DEFAULTS,
+                "template": self.privacy_markdown(d, True), "system": self.system, "features": sorted(self.features),
+                "version": VERSION, "sync": self.sync_info(),
+                "urls": {"impressum": "/impressum", "datenschutz": "/datenschutz", "export": EXPORT_PATH}}
 
     def admin_set(self, new: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(new, dict):
             raise LegalError("Ungültige Angaben.")
-        d = self.data()
+        if self.inherited():
+            raise LegalError("Die Angaben werden vom Portal übernommen. Zum Ändern hier zuerst „Eigene Angaben“ wählen "
+                             "oder die Angaben am Portal ändern.")
+        d = self.local_data()
         for k, default in DEFAULTS.items():
             if k in ("confirmed", "updated") or k not in new:
                 continue

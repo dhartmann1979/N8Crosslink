@@ -2,6 +2,50 @@
 
 Alle Änderungen an N8 Crosslink. Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.33.0] – 2026-12-01
+
+### 📰 News-Ticker des Portals · ⚖️ Impressum & Datenschutz vom Portal übernehmen · ⚡ Widget im Portal live per Push
+
+**📰 News-Ticker unter der Kopfzeile (N8 Kit 1.7.0)**
+- Unter der Kopfzeile läuft eine schmale Leiste über die ganze Breite mit den **neuesten Schlagzeilen des N8-Portals** – wie im Live-Dashboard
+  des adn-frn-server. Angeheftete zuerst, wichtige in Orange, mit Symbol und Datum; ein Klick öffnet die News, „Alle News →“ die Übersicht.
+- Läuft langsam, hält unter der Maus und mit Tastaturfokus an, steht bei „Bewegung reduzieren“ still. Auf dem Handy kompakt (nur Symbol + Titel).
+- **Ohne Anfrage aus dem Browser beim Portal:** N8 Crosslink holt die Schlagzeilen selbst und reicht sie unter `GET /api/n8/ticker` weiter –
+  höchstens alle 2 Minuten für alle Besucher zusammen, bedingt mit `If-None-Match` (ohne Änderung 304), bereinigt (nur bekannte Felder,
+  nur http/https-Links, höchstens 15). Fällt das Portal aus, bleibt die letzte Liste bis zu einer Stunde stehen. Passt zur
+  Content-Security-Policy (`connect-src 'self'`) und schickt keine Besucherdaten an Dritte.
+- Die Leiste verschwindet, wenn das Portal den Ticker abschaltet oder keine News hat.
+- Neuer gemeinsamer Baustein **N8 Ticker 1.0** (`n8crosslink/web/n8_ticker.py`, nur Standardbibliothek); `n8-kit.js` auf **N8 Kit 1.7.0**
+  (`N8Kit.ticker`, Vorgabe für die Kopfzeile jetzt `.n8-topbar, .topbar`), Ticker-Stil in `n8-kit.css`.
+
+**⚖️ Impressum & Datenschutz vom Portal übernehmen (N8 Legal 1.1)**
+- **Standard: vom N8-Portal übernehmen** (`https://www.auf-der-nachtschicht.de`) – die Angaben werden nur noch am Portal gepflegt und
+  sind in allen N8-Systemen gleich. Abschaltbar mit **✏️ Eigene Angaben** unter 🎨 Darstellung → ⚖️ Impressum & Datenschutz → 🔗 Quelle der Angaben.
+- **Stündlicher Abgleich** (erster nach 1,5–5,5 Minuten) und **🔄 Jetzt abgleichen**: bedingter Abruf mit `ETag`/`If-None-Match` – hat
+  sich am Portal nichts geändert, antwortet es mit **304, nichts wird übertragen**. Prüfsumme SHA-256, nur `https://`, höchstens 512 KB.
+- Übernommene Angaben sind im Adminpanel nur zum Ansehen (🔒) mit Herkunft, Änderungs- und Prüfzeit; die Datenschutzerklärung entsteht
+  weiter aus den Funktionen von N8 Crosslink.
+- Wer eigene, bestätigte Angaben hat, die vom Portal abweichen, behält sie beim ersten Abgleich automatisch („Eigene Angaben“).
+- Neu: `GET /api/legal/export` (mit ETag, 304) – jedes N8-System kann selbst Quelle sein; `POST /api/admin/legal/source`,
+  `POST /api/admin/legal/sync`. Zustand als `n8.legal.sync` in der SQLite-Datenbank (meta).
+- `n8_legal.py` und `n8-legal.js` auf **N8 Legal 1.1.0** (gleich wie im adn-frn-server 2.65.0).
+
+**⚡ Widget im Portal live per Push**
+- N8 Crosslink meldet sich **selbst beim Portal**, sobald sich etwas ändert – das Widget auf der Portal-Seite ist damit **ohne Verzögerung live**.
+  Nur bei echter Änderung (Fingerabdruck ohne Zeit), höchstens 1× je Sekunde, sonst alle 5 Minuten ein Lebenszeichen; das Portal fragt
+  dann nur noch alle 15 Minuten. Deutlich **weniger Verkehr** als das bisherige Abfragen alle 30 Sekunden.
+- Ziel und Takt kommen verschlüsselt mit jeder Anfrage des Portals (`data.push`, geprüft: http/https-Adresse auf `/api/n8/feed/push`,
+  Widget-Nummer, Takt 1–60 s / 30–3600 s). Der Push ist N8PF1-verschlüsselt mit dem Sync-Schlüssel; kein Push vor der ersten Anfrage
+  und keiner mehr 30 Minuten nach der letzten. Bei Fehlern wartet N8 Crosslink länger (5 s bis 5 min), bei 403/404/410 bis zur nächsten Anfrage.
+- Der kleine Push-Thread startet erst, wenn ein Portal fragt. Die Zahlen von heute kommen dafür höchstens alle 10 s aus der Datenbank.
+- `n8crosslink/n8feed.py` gleich wie im adn-frn-server 2.66.0 (`Pusher`, `push_target_from`).
+
+**🧪 Tests**
+- `tests/test_n8_ticker.py` (seltener, bedingter, bereinigter Abruf, Ausfall, Adresswechsel), `tests/test_legal.py` (Übernahme vom
+  Portal, 304 ohne Übertragung, nur ansehen, eigene Angaben, Export mit ETag, Ticker über den eigenen Server),
+  `tests/test_portal_feed.py` (Push nur bei Änderung, Lebenszeichen, verschlüsselt, Widget-Nummer).
+- Doku: [docs/KONFIGURATION.md](docs/KONFIGURATION.md) (Push, Ticker) und [docs/IMPRESSUM-DATENSCHUTZ.md](docs/IMPRESSUM-DATENSCHUTZ.md) mit neuen Screenshots (erfundene Demo-Daten).
+
 ## [1.32.0] – 2026-11-30
 
 ### ⚖️ Impressum und Datenschutzerklärung – auf jeder Seite, im Adminpanel pflegbar (N8 Legal, gleich in allen N8-Systemen)

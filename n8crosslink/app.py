@@ -256,6 +256,7 @@ def main() -> None:
         _vocoder_mod.CRASH_NOTE = bridge.crash.note
         await bridge.start()
         bridge.start_background()
+        bridge.bg_tasks.append(asyncio.create_task(app.state.legal_sync_loop()))   # ⚖️ Impressum & Datenschutz vom Portal
         log.info("N8 Crosslink %s – Dashboard auf http://%s:%s", __version__, host, port)
 
         async def ready() -> None:

@@ -1,5 +1,5 @@
 /*
- * N8 Kit 1.6.0 – shared by the N8schicht web interfaces
+ * N8 Kit 1.7.0 – shared by the N8schicht web interfaces
  * (N8 Crosslink, HBlink4-FreeRadioID, adn-frn-server, N8-HotSpot).
  * The same file is in every repository; change it in one, copy it to the others.
  *
@@ -24,6 +24,9 @@
  *   N8Kit.access.view(el, name, opts)          Benutzer & Zugang: users, sessions, audit (look of HBlink4-FreeRadioID)
  *   N8Kit.net.view(el, name, opts)             Netz, Ports & Domains: ports, domains (look of N8 Crosslink)
  *   N8Kit.sys.crashPopup(opts)                 after the admin login: window with new crashes/hangs (until marked as read)
+ *   N8Kit.ticker(opts)           📰 news ticker of the portal under the header (1.7.0), e.g. in N8 Crosslink:
+ *                                N8Kit.ticker({ src: '/api/n8/ticker' }) – the server fetches the portal (n8_ticker.py) – opts: src, after (default
+ *                                '.n8-topbar, .topbar'), speed (px/s, 45), refresh (s, 300). Hidden while the portal has no news or the ticker is off.
  *
  * Translation works on the finished page: text nodes and the attributes title, placeholder, aria-label
  * and alt are looked up in the dictionary of the page language (exact text, then without leading
@@ -1304,8 +1307,56 @@
         [/^systemd-Watchdog: keine Rückmeldung mehr – der Prozess hing und wurde beendet \(SIGABRT\) – Event-Loop stand (\d+) s$/, "systemd watchdog: no response any more – the process hung and was ended (SIGABRT) – event loop stood still for $1 s"]
     ] });
 
+    // 📰 1.7.0: news ticker – the newest headlines of the portal (adn-frn-server, /api/portal/ticker) in a slim bar under the
+    // header, over the whole width. Runs slowly, stops under the mouse or when a headline has the focus; without movement for
+    // "reduce motion". The portal allows every origin to read it, so every N8 system can show it.
+    add({ base: 'de', en: { 'Nachrichtenticker': 'News ticker', 'Alle News': 'All news' } });
+    function ticker(opts) {
+        opts = Object.assign({ src: '/api/portal/ticker', after: '.n8-topbar, .topbar', speed: 45, refresh: 300 }, opts || {});
+        const anchor = typeof opts.after === 'string' ? document.querySelector(opts.after) : opts.after;
+        if (!anchor || document.querySelector('.n8-ticker')) return null;
+        const bar = document.createElement('div');
+        bar.className = 'n8-ticker'; bar.hidden = true; bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'Nachrichtenticker');
+        anchor.insertAdjacentElement('afterend', bar);
+        const day = ts => ts ? new Date(ts * 1000).toLocaleDateString(locale(), { day: '2-digit', month: '2-digit' }) : '';
+        const CAT = { info: 'ℹ️', important: '⚠️', tech: '🛠️', event: '📅', net: '📻' };
+        const same = u => { try { return new URL(u, location.href).origin === location.origin; } catch (e) { return true; } };
+        const one = (n, copy) => `<a class="n8-tk-item${n.pinned ? ' pin' : ''}${n.category === 'important' ? ' imp' : ''}" href="${esc(n.url)}"${same(n.url) ? '' : ' target="_blank" rel="noopener"'}${copy ? ' tabindex="-1"' : ''} title="${esc(n.category_label || '')}">`
+            + `<span class="n8-tk-ic" aria-hidden="true">${esc(n.icon || CAT[n.category] || '📰')}</span><span class="n8-tk-d">${esc(day(n.published_at))}</span>`
+            + `<span class="n8-tk-t" translate="no">${esc(n.title)}</span></a>`;
+        let sig = '';
+        function fit() {
+            const run = bar.querySelector('.n8-tk-run'), view = bar.querySelector('.n8-tk-view');
+            if (!run || !view) return;
+            const w = run.scrollWidth;
+            bar.classList.toggle('still', w <= view.clientWidth + 2);
+            bar.style.setProperty('--n8-tk-dur', Math.max(20, Math.round(w / Math.max(10, opts.speed))) + 's');
+        }
+        async function load() {
+            let d;
+            try { const r = await fetch(opts.src, { credentials: 'omit', cache: 'no-cache' }); if (!r.ok) return; d = await r.json(); } catch (e) { return; }
+            const items = (d && d.enabled && d.items) || [];
+            if (!items.length) { bar.hidden = true; sig = ''; return; }
+            const key = JSON.stringify(items.map(n => [n.id, n.title, n.published_at])) + lang;
+            if (key === sig) return;
+            sig = key;
+            const sep = '<span class="n8-tk-sep" aria-hidden="true"></span>';
+            const home = esc(d.portal || '/portal'), ext = same(d.portal || '/portal') ? '' : ' target="_blank" rel="noopener"';
+            bar.innerHTML = `<a class="n8-tk-label" href="${home}"${ext}><span aria-hidden="true">📰</span><span class="n8-tk-lt">News</span></a>`
+                + `<div class="n8-tk-view"><div class="n8-tk-track"><div class="n8-tk-run">${items.map(n => one(n)).join(sep)}${sep}</div>`
+                + `<div class="n8-tk-run" aria-hidden="true">${items.map(n => one(n, true)).join(sep)}${sep}</div></div></div>`
+                + `<a class="n8-tk-all" href="${home}"${ext}>Alle News →</a>`;
+            bar.hidden = false;
+            requestAnimationFrame(fit);
+        }
+        window.addEventListener('resize', () => requestAnimationFrame(fit));
+        load();
+        setInterval(() => { if (!document.hidden) load(); }, Math.max(60, opts.refresh) * 1000);
+        return bar;
+    }
+
     window.N8Kit = {
-        version: '1.6.0',
+        version: '1.7.0',
         lang: () => lang, langs: () => LANGS.map(l => ({ code: l, name: LANG_INFO[l][0], short: LANG_INFO[l][1], locale: LANG_INFO[l][2] })),
         locale, setLang, t, langSwitch, esc, fmtTime, userMenu, dropdown,
         login: { open: loginOpen, close: loginClose },
@@ -1315,6 +1366,7 @@
         sys: { view, crashPopup },
         access: { view: accessView },
         net: { view: netView },
+        ticker,
     };
     loadLang(lang);                 // a further language: its file right after this one
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

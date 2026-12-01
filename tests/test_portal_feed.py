@@ -52,3 +52,45 @@ def test_network_links_across():
     net = c.get("/api/info").json()["net_links"]
     assert [x["system"] for x in net] == ["frn"] and net[0]["logo"] == "/static/n8logos/frn-mini.svg"     # Testclient ist nicht im LAN
     assert c.get("/static/n8logos/frn.svg").status_code == 200
+
+
+def test_push_to_the_portal_on_change():
+    """⚡ Push: das Portal schickt sein Ziel mit, danach meldet sich Crosslink selbst – nur bei Änderung, sonst alle 5 min."""
+    c, bridge = make_client()
+    bridge.db.save_section("general", {"portal_feed": True, "portal_feed_key": KEY})
+    sent = []
+
+    class Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n=-1):
+            return b"{}"
+
+    def urlopen(rq, timeout=None, context=None):
+        sent.append(rq)
+        return Answer()
+    orig = n8feed.urllib.request.urlopen
+    n8feed.urllib.request.urlopen = urlopen
+    try:
+        target = {"url": "https://www.portal.example/api/n8/feed/push", "id": 3, "min": 1, "beat": 300}
+        ok = n8feed.seal({"path": n8feed.PATH, "ts": time.time(), "id": secrets.token_hex(8), "data": {"push": target}}, KEY)
+        assert c.post(n8feed.PATH, content=ok, headers=H).status_code == 200
+        p = c.app.state.feed_pusher
+        p.stop()                                              # im Test von Hand ticken
+        assert p.target["url"] == target["url"] and p.target["id"] == 3
+        now = time.time() + 5
+        p.tick(now)
+        assert len(sent) >= 1
+        rq = sent[-1]
+        assert rq.full_url == target["url"] and rq.get_header("X-n8-feed-widget") == "3"
+        msg = n8feed.unseal(rq.data, KEY)
+        assert msg["path"] == n8feed.PUSH_PATH and msg["data"]["system"] == "crosslink"
+        n = len(sent)
+        assert p.tick(now + 2) is False and len(sent) == n    # nichts geändert → nichts gesendet
+        assert p.tick(now + 301) is True                      # Lebenszeichen nach 5 min
+    finally:
+        n8feed.urllib.request.urlopen = orig

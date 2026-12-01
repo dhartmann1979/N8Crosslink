@@ -38,6 +38,25 @@ Installationen.
 > ℹ️ Nach § 5 DDG bzw. § 18 MStV gehört in der Regel eine **ladungsfähige Postanschrift** (kein Postfach) ins Impressum.
 > Die Texte sind eine Vorlage für private, nicht-kommerzielle Funkprojekte und **ersetzen keine Rechtsberatung**.
 
+## 🔗 Vom N8-Portal übernehmen (Standard, seit 1.33.0)
+
+<img src="screenshots/n8-impressum-quelle.png" alt="Quelle der Angaben: vom Portal übernommen" width="100%">
+
+Seit **N8 Legal 1.1** übernimmt N8 Crosslink Impressum und Datenschutz **standardmäßig vom N8-Portal**
+(`https://www.auf-der-nachtschicht.de`). Die Angaben werden dann nur noch am Portal gepflegt und sind in allen N8-Systemen gleich.
+
+- **🔗 Vom Portal übernehmen (Standard)** – N8 Crosslink sieht **stündlich** beim Portal nach (und sofort per **🔄 Jetzt abgleichen**).
+  Der Abruf ist **bedingt** (`ETag` / `If-None-Match`): Hat sich am Portal nichts geändert, antwortet es mit **304** und es wird
+  **nichts übertragen**. Die übernommenen Angaben sind hier nur zum Ansehen (🔒), Ändern geht am Portal.
+- **✏️ Eigene Angaben** – wer N8 Crosslink selbst betreibt, wählt das und pflegt seine Angaben wie bisher. Die eigenen Angaben bleiben auch
+  gespeichert, solange übernommen wird.
+- **Portal** – Adresse der Quelle (nur `https://`). Jedes N8-System kann Quelle sein (`GET /api/legal/export`).
+- Die **Datenschutzerklärung** entsteht weiter aus den Funktionen von N8 Crosslink – übernommen werden nur die Angaben des Betreibers.
+- Sicherheit: Prüfsumme **SHA-256** über die Angaben; passt sie nicht, wird nichts übernommen. Erkennt ein System sich selbst als Quelle
+  (auch über eine Kette), übernimmt es nichts. Ist das Portal nicht erreichbar, bleiben die letzten Angaben stehen.
+- Bestehende Installationen mit **eigenen, bestätigten Angaben**, die vom Portal abweichen, behalten sie beim ersten Abgleich
+  automatisch („✏️ Eigene Angaben“) – es wird nichts überschrieben.
+
 ## Ansicht
 
 <table><tr>
@@ -47,7 +66,7 @@ Installationen.
 
 ## Technik
 
-Gemeinsamer Baustein **N8 Legal** – gleich in allen N8schicht-Systemen (adn-frn-server, HBlink4-FreeRadioID, N8 Crosslink,
+Gemeinsamer Baustein **N8 Legal 1.1** – gleich in allen N8schicht-Systemen (adn-frn-server, HBlink4-FreeRadioID, N8 Crosslink,
 N8-HotSpot, N8-Gateway):
 
 - `n8_legal.py` – Angaben (ein JSON-Wert in der SQLite-Datenbank), Prüfung, Vorlage der Datenschutzerklärung, HTML-Seiten
@@ -60,3 +79,6 @@ N8-HotSpot, N8-Gateway):
 | GET | `/api/admin/legal` | Admins – Angaben, Hinweise, Vorlage |
 | POST | `/api/admin/legal` `{"data": {…}}` | Admins – speichern und bestätigen |
 | POST | `/api/admin/legal/reset` | Admins – Vorgaben wiederherstellen |
+| GET | `/api/legal/export` | alle – Angaben für andere N8-Systeme, mit `ETag` (unverändert → 304) |
+| POST | `/api/admin/legal/source` `{"mode": "portal"\|"local", "url"}` | Admins – Quelle wählen (1.1) |
+| POST | `/api/admin/legal/sync` | Admins – jetzt beim Portal abgleichen (1.1) |

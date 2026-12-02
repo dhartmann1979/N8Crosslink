@@ -265,6 +265,10 @@ def main() -> None:
         _vocoder_mod.CRASH_NOTE = bridge.crash.note
         await bridge.start()
         bridge.start_background()
+        from . import n8_dbmaint          # 🧹 Datenbank 1× pro Woche prüfen, verkleinern, optimieren (So 04:00)
+        bridge.dbmaint = n8_dbmaint.Weekly(lambda: [(db.path, db.conn, db.lock)],
+                                           os.path.join(os.path.dirname(os.path.abspath(db.path)), "dbmaint.json"), log=log.warning)
+        bridge.dbmaint.start()
         bridge.bg_tasks.append(asyncio.create_task(app.state.legal_sync_loop()))   # ⚖️ Impressum & Datenschutz vom Portal
         log.info("N8 Crosslink %s – Dashboard auf http://%s:%s", __version__, host, port)
 

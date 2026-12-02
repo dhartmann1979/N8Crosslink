@@ -172,10 +172,17 @@ def test_failover_and_back_to_master(monkeypatch):
     asyncio.run(run())
 
 
+
+def test_http_only_in_lan():
+    """12/2026: Master/Backup-Angabe aus dem Internet nur über https – http nur im Heimnetz."""
+    assert frn_cluster.is_lan("127.0.0.1:8080") and frn_cluster.is_lan("192.168.1.20") and frn_cluster.is_lan("[::1]")
+    assert not frn_cluster.is_lan("8.8.8.8") and not frn_cluster.is_lan("frn.invalid")
+
 if __name__ == "__main__":
     import types
     mp = types.SimpleNamespace(setattr=lambda o, n, v: setattr(o, n, v))
     test_detect_from_dashboard(); print("✓ Erkennung über das Dashboard")
+    test_http_only_in_lan(); print("✓ http nur im Heimnetz")
     test_master_ready_checks(); print("✓ Prüfung, ob der Master bereit ist")
     test_failover_and_back_to_master(mp); print("✓ Ausfall → Backup, Master zurück → Master")
     print("OK")

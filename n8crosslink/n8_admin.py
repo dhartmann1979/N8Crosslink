@@ -152,7 +152,7 @@ class N8Admin:
             return False, "Noch nicht eingerichtet – einmal auf der Konsole: sudo <Programm>/scripts/n8-admin.sh fix-perms"
         if self.demo:
             return True, "Demo – nichts zu korrigieren"
-        rc, out = await self._sudo(c["self"], "fix-perms", timeout=300)
+        rc, out = await self._sudo(c["self"], "fix-perms", timeout=1500)   # 2.34.1: may build SQLCipher (ARM)
         return rc == 0, _plain(out)[-4000:]
 
     # ------------------------------------------------------------ Update
@@ -315,7 +315,7 @@ class N8Admin:
     def crash_log(self, cid: str) -> Optional[str]:
         if not _CRASH_ID.fullmatch(cid or ""):
             return None
-        if self.demo:
+        if self.demo and not (self.state_dir / "crash" / f"{cid}.log").exists():
             return "Demo – hier steht das vollständige Protokoll des Befunds (Journal, Python-Stack, Ursache)."
         try:
             return _plain((self.state_dir / "crash" / f"{cid}.log").read_text("utf-8", "replace")[-200000:])

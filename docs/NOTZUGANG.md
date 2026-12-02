@@ -1,4 +1,4 @@
-# 🆘 Notzugang vom Portal (seit 1.35.0)
+# 🆘 Notzugang vom Portal (seit 1.36.0)
 
 Ein **Admin-Zugang für den Notfall**: Sind die eigenen Konten von N8 Crosslink kaputt, vergessen oder gesperrt, kommt ein Admin trotzdem
 hinein – mit dem Notzugang, den das **N8-Portal** (adn-frn-server, 🔐 Admin → 👥 Benutzer & Zugang → 🆘 Notzugang) festlegt und an

@@ -546,6 +546,7 @@ async function loadMe() {
   });
   if (S.me.user) checkCrashes(before === false);      // gerade angemeldet: neue Abstürze sofort zeigen
   if (S.me.user) checkLegal(); else { const lb = $('#legalBanner'); if (lb) lb.hidden = true; }
+  if (typeof checkDbcrypt === 'function') checkDbcrypt();      // 🔐 Hinweis, solange die Datenbank unverschlüsselt ist
 }
 async function loadInfo() {
   const i = await api('/api/info');
@@ -673,10 +674,11 @@ const SCHEMA = {
   'sys-perms': { title: '🔐 Berechtigungen & sudo', custom: () => sysView('perms') },
   'sys-keepalive': { title: '💓 Keep-Alive', custom: () => sysView('keepalive') },
   'sys-crashes': { title: '💥 Abstürze', custom: () => sysView('crashes') },
+  crypto: { title: '🛡️ Verschlüsselung', custom: () => renderCrypto() },   // crosslink-crypto.js
 };
 // Admin-Menü: derselbe Baum wie in allen N8-Systemen (N8 Kit) – Betrieb · Benutzer & Zugang · Darstellung · Netz & Domains · System
 const ADMIN_GROUPS = [['betrieb', ['general', 'routes', 'audio', 'frn', 'dmr', 'zello', 'vocoder', 'ids']], ['zugang', ['users', 'sessions', 'emergency', 'audit']], ['darstellung', ['appearance', 'legal']],
-  ['netz', ['ports', 'domains']], ['system', ['system', 'sys-update', 'sys-services', 'sys-perms', 'sys-keepalive', 'sys-crashes', 'backup']]];
+  ['netz', ['ports', 'domains']], ['system', ['system', 'sys-update', 'sys-services', 'sys-perms', 'crypto', 'sys-keepalive', 'sys-crashes', 'backup']]];
 const ADMIN_OLD = { update: 'sys-update' };
 // System → Update, Dienste, Berechtigungen & sudo, Keep-Alive: die N8-Kit-Ansichten, in allen N8-Systemen gleich
 function sysView(name) {
@@ -713,7 +715,8 @@ async function loadAdmin() {
   if (!SCHEMA[S.adminSec]) S.adminSec = 'general';
   N8Kit.nav.tree($('#adminNav'), ADMIN_GROUPS.map(([g, ids]) => ({ id: g, label: N8Kit.nav.GROUPS[g], items: ids.map(id => ({ id, label: SCHEMA[id].title,
       ...(id === 'sys-crashes' && S.crashNew ? { badge: String(S.crashNew), badgeClass: 'bad' } : {}),
-      ...(id === 'legal' && S.legalWarn ? { badge: '!', badgeClass: 'warn' } : {}) })) })),
+      ...(id === 'legal' && S.legalWarn ? { badge: '!', badgeClass: 'warn' } : {}),
+      ...(id === 'crypto' && typeof DBC !== 'undefined' && DBC.st && !DBC.st.encrypted ? { badge: '!', badgeClass: 'warn' } : {}) })) })),
     { active: S.adminSec, key: 'n8x-admin', onSelect: id => { S.adminSec = id; loadAdmin(); } });
   $('#adminBody').classList.add('card'); $('#adminBody').classList.remove('n8-sys');
   const sec = SCHEMA[S.adminSec];

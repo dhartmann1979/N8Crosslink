@@ -18,6 +18,15 @@ Gesichert wird alles, was N8 Crosslink ausmacht:
 
 Die Datenbank wird im laufenden Betrieb konsistent kopiert (SQLite-Backup-API).
 
+## 🔐 Mit verschlüsselter Datenbank (N8 DB-Crypt, seit 1.34.0)
+
+Ist die Datenbank mit SQLCipher verschlüsselt ([VERSCHLUESSELUNG.md](VERSCHLUESSELUNG.md)), kommt sie als **normale SQLite-Datei** ins
+Backup – das Backup selbst ist ja als Ganzes verschlüsselt. So lässt sich jedes Backup auf **jedem** Rechner einspielen, auch ohne das Salz.
+Die Klartextkopie entsteht nur kurz im Temp-Ordner und wird sofort verschlüsselt.
+
+Beim **Einspielen** in eine verschlüsselte Datenbank wird der Inhalt mit dem Schlüssel **dieses** Rechners verschlüsselt; in eine
+unverschlüsselte Datenbank kommt er unverschlüsselt. Das Salz gehört nicht ins Backup – bewahre es getrennt auf.
+
 ## Format – kein Klartext
 
 ```

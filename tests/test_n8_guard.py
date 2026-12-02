@@ -72,3 +72,35 @@ def test_memory_is_bounded():
     for i in range(1000):
         g.take(f"10.0.{i // 250}.{i % 250}", "api")
     assert len(g.buckets) <= 100
+
+
+def test_chunked_body_is_cut_off():
+    """1.1: a body without Content-Length is counted while it arrives – over max_body the client gets 413."""
+    got = {}
+
+    async def app(scope, receive, send):
+        body = b""
+        while True:
+            m = await receive()
+            if m["type"] == "http.disconnect":
+                got["disconnect"] = True
+                break
+            body += m.get("body", b"")
+            if not m.get("more_body"):
+                break
+        got["body"] = body
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+    g = G.Guard(app, max_body=100)
+    sent, chunks = [], [{"type": "http.request", "body": b"x" * 60, "more_body": True}] * 5
+
+    async def send(m):
+        sent.append(m)
+
+    async def recv():
+        return chunks.pop(0) if chunks else {"type": "http.disconnect"}
+    asyncio.run(g(_scope(method="POST", headers=[(b"transfer-encoding", b"chunked")]), recv, send))
+    assert got.get("disconnect") and len(got["body"]) <= 100
+    assert [m.get("status") for m in sent if m["type"] == "http.response.start"] == [413]
+    small = _run(g, _scope(method="POST"))                          # small bodies pass as before
+    assert small and small[0]["status"] == 200

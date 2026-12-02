@@ -3,7 +3,8 @@
 * **Flooding:** every client IP has a budget of requests per minute (token bucket). API calls, page loads and websocket
   connections each have their own limit; over the limit the answer is ``429 Too Many Requests`` with ``Retry-After``.
   At most ``ws_per_ip`` websockets per IP at the same time.
-* **Big requests:** a request body larger than ``max_body`` is refused with ``413`` before it is read.
+* **Big requests:** a request body larger than ``max_body`` is refused with ``413`` before it is read – also a body without
+  ``Content-Length`` (``Transfer-Encoding: chunked``): it is counted while it arrives and cut off at ``max_body`` (1.1).
 * **Password guessing:** ``Guard.login_allowed(ip, user)`` / ``login_failed`` / ``login_ok`` – after 10 failed logins per IP
   or 5 per IP and user within 15 minutes the login is locked for 15 minutes (``429``), whatever the password.
 * **Memory:** at most ``max_ips`` IPs are tracked; the oldest are forgotten first, so the guard itself cannot be flooded.
@@ -19,7 +20,7 @@ import time
 from collections import OrderedDict
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 class Bucket:
@@ -114,7 +115,37 @@ class Guard:
                         return await _reply(send, 413, "Request too large.")
                 except ValueError:
                     return await _reply(send, 400, "Bad Content-Length.")
-        return await self.app(scope, receive, send)
+        recv, snd = self._limited(receive, send)
+        return await self.app(scope, recv, snd)
+
+    def _limited(self, receive, send):  # noqa: ANN001
+        """1.1: count the body while it arrives – a chunked body (no Content-Length) cannot fill the memory either. Over the
+        limit the client gets 413, the app sees a disconnect, and whatever the app still sends is dropped."""
+        st = {"n": 0, "cut": False, "started": False}
+        limit = self.max_body
+
+        async def recv():
+            if st["cut"]:
+                return {"type": "http.disconnect"}
+            msg = await receive()
+            if msg.get("type") == "http.request":
+                st["n"] += len(msg.get("body") or b"")
+                if st["n"] > limit:
+                    st["cut"] = True
+                    self.blocked += 1
+                    if not st["started"]:
+                        st["started"] = True
+                        await _reply(send, 413, "Request too large.")
+                    return {"type": "http.disconnect"}
+            return msg
+
+        async def snd(msg):
+            if st["cut"]:
+                return None
+            if msg.get("type") == "http.response.start":
+                st["started"] = True
+            return await send(msg)
+        return recv, snd
 
 
 async def _reply(send, status: int, msg: str, extra: Optional[Dict[str, str]] = None) -> None:  # noqa: ANN001

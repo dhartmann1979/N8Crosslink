@@ -11,6 +11,10 @@ Die GESAMTE Datei ist verschlüsselt – auch das Manifest; es gibt keinen Klart
 Schlüssel = scrypt(Superadmin-Passwort, Salt, n=2^15, r=8, p=1, 32 Byte).
 
 WICHTIG: Ohne das Superadmin-Passwort zum Zeitpunkt des Backups lässt sich die Datei nicht öffnen.
+
+🔐 N8 DB-Crypt (1.34.0): Ist die Datenbank mit SQLCipher verschlüsselt, kommt sie als normale SQLite-Datei ins Backup (das Backup
+selbst ist ja verschlüsselt) – so lässt es sich auf jedem Rechner wiederherstellen. Beim Einspielen wird sie mit dem Schlüssel
+DIESES Rechners verschlüsselt.
 """
 from __future__ import annotations
 
@@ -23,7 +27,7 @@ import tarfile
 import tempfile
 import time
 
-from . import __version__
+from . import __version__, n8_dbcrypt
 
 MAGIC = b"N8XBAK"
 VERSION = 1
@@ -64,10 +68,13 @@ def create(db, data_dir: str, password: str, user: str) -> tuple[str, bytes]:  #
     """Erzeugt das verschlüsselte Backup. Rückgabe: (Dateiname, Inhalt)."""
     with tempfile.TemporaryDirectory() as tmp:
         snap = os.path.join(tmp, "crosslink.db")
-        dst = sqlite3.connect(snap)
         with db.lock:
-            db.conn.backup(dst)          # konsistente Kopie im laufenden Betrieb
-        dst.close()
+            if getattr(db, "encrypted", False):  # SQLCipher -> Klartextkopie nur im Temp-Ordner, gleich wieder verschlüsselt
+                n8_dbcrypt.export_plain(db.path, db.key, snap)
+            else:
+                dst = sqlite3.connect(snap)
+                db.conn.backup(dst)      # konsistente Kopie im laufenden Betrieb
+                dst.close()
         info = db.idlists_info()
         manifest = {"app": "N8 Crosslink", "version": __version__, "created": time.time(),
                     "created_by": user, "host": socket.gethostname(),
@@ -118,9 +125,31 @@ def restore_into(db, dbbytes: bytes) -> None:  # noqa: ANN001
         if ok != "ok":
             src.close()
             raise BackupError(f"Datenbank im Backup fehlerhaft: {ok}")
-        with db.lock:
-            src.backup(db.conn)
-            db.conn.commit()
         src.close()
+        with db.lock:
+            if getattr(db, "encrypted", False):
+                _restore_encrypted(db.conn, p)
+            else:
+                src = sqlite3.connect(p)
+                src.backup(db.conn)
+                db.conn.commit()
+                src.close()
     # Schema ergänzen, falls das Backup von einer älteren Version stammt
-    db.__init__(db.path)
+    db.__init__(db.path, db.key)
+
+
+def _restore_encrypted(conn, plain_path: str) -> None:  # noqa: ANN001
+    """Klartext-SQLite aus dem Backup in die laufende SQLCipher-Datenbank übernehmen: alle Tabellen der verschlüsselten
+    Datenbank löschen und den Inhalt mit sqlcipher_export hineinkopieren (die Backup-API geht zwischen Klartext und
+    SQLCipher nicht). Alles in einer Verbindung, verschlüsselt mit dem Schlüssel dieses Rechners."""
+    conn.commit()
+    names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+    for n in names:
+        conn.execute(f'DROP TABLE IF EXISTS "{n}"')
+    conn.commit()
+    conn.execute("ATTACH DATABASE ? AS plain KEY ''", (plain_path,))
+    try:
+        conn.execute("SELECT sqlcipher_export('main', 'plain')")
+        conn.commit()
+    finally:
+        conn.execute("DETACH DATABASE plain")

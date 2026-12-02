@@ -10,10 +10,15 @@ Master und welcher Backup ist (Host und FRN-Port). Damit weiß der Crosslink:
   Prüfungen hintereinander wechselt er zurück – und nur zwischen zwei Durchgängen.
 
 Ohne ADN-Dashboard (anderer FRN-Server) bleibt es beim eingetragenen Server und Backup-Server; die Rückkehr prüft dann nur den Port.
+
+🔐 1.34.0: Die Antwort entscheidet, wohin sich der Crosslink mit dem FRN-Konto anmeldet – sie kommt deshalb nur noch über
+**HTTPS mit geprüftem Zertifikat**. Unverschlüsseltes http gibt es nur noch für Server im eigenen Netz (LAN, localhost); ein
+Angreifer unterwegs kann so keinen falschen „Master“ unterschieben.
 """
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import socket
 import ssl
@@ -33,12 +38,35 @@ def _get(url: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def is_lan(host: str) -> bool:
+    """Liegt der Host im eigenen Netz (private Adresse, localhost)? Namen zählen nur, wenn ALLE Adressen privat sind."""
+    h = (host or "").strip()
+    if h.startswith("["):
+        h = h[1:].split("]")[0]                 # [::1]:8080
+    elif h.count(":") == 1:
+        h = h.split(":")[0]                     # 192.168.1.20:8080, frn.example.org:8443
+    try:
+        a = ipaddress.ip_address(h.split("%")[0])
+        addrs = [a]
+    except ValueError:
+        try:
+            addrs = [ipaddress.ip_address(x[4][0].split("%")[0]) for x in socket.getaddrinfo(h, None)]
+        except (OSError, ValueError):
+            return False
+    out = []
+    for a in addrs:
+        if getattr(a, "ipv4_mapped", None):
+            a = a.ipv4_mapped
+        out.append(a.is_private or a.is_loopback or a.is_link_local)
+    return bool(out) and all(out)
+
+
 def dashboard(host: str, path: str) -> Optional[Dict[str, Any]]:
-    """Antwort des Dashboards auf dem FRN-Host (erst https, dann http)."""
+    """Antwort des Dashboards auf dem FRN-Host – über HTTPS (Zertifikat geprüft); http nur im eigenen Netz."""
     host = (host or "").strip()
     if not host or any(c in host for c in "/?#@ "):
         return None
-    for scheme in ("https", "http"):
+    for scheme in ("https", "http") if is_lan(host) else ("https",):
         d = _get(f"{scheme}://{host}{path}")
         if d is not None:
             return d

@@ -232,7 +232,16 @@ def main() -> None:
 
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
                         format="%(asctime)s %(levelname)-7s %(name)-8s %(message)s", stream=sys.stdout)
+    # 🔐 N8 DB-Crypt: der Assistent im Adminbereich hat einen Auftrag hinterlegt – vor dem Öffnen verschlüsseln (bzw. neuer Schlüssel)
+    from . import n8_dbcrypt
+    dbc = n8_dbcrypt.apply_pending(os.path.dirname(os.path.abspath(args.db)), os.path.basename(args.db))
+    if dbc:
+        log.warning("Datenbank-Verschlüsselung: %s", "ok – Fingerabdruck " + str(dbc.get("fingerprint")) if dbc.get("ok") else dbc.get("error"))
     db = Database(args.db)
+    if dbc:
+        db.event("info" if dbc.get("ok") else "warn",
+                 f"🔐 Datenbank {'verschlüsselt' if dbc.get('mode') == 'encrypt' else 'mit neuem Schlüssel'} (Fingerabdruck {dbc.get('fingerprint')}, {dbc.get('actor')})"
+                 if dbc.get("ok") else f"🔐 Verschlüsselung der Datenbank fehlgeschlagen: {dbc.get('error')} – Datenbank unverändert")
     if db.migrate_vocoder():
         log.info("Vocoder auf den N8schicht-Vocoder umgestellt")
     cfg = db.load_config()
@@ -256,6 +265,10 @@ def main() -> None:
         _vocoder_mod.CRASH_NOTE = bridge.crash.note
         await bridge.start()
         bridge.start_background()
+        from . import n8_dbmaint          # 🧹 Datenbank 1× pro Woche prüfen, verkleinern, optimieren (So 04:00)
+        bridge.dbmaint = n8_dbmaint.Weekly(lambda: [(db.path, db.conn, db.lock)],
+                                           os.path.join(os.path.dirname(os.path.abspath(db.path)), "dbmaint.json"), log=log.warning)
+        bridge.dbmaint.start()
         bridge.bg_tasks.append(asyncio.create_task(app.state.legal_sync_loop()))   # ⚖️ Impressum & Datenschutz vom Portal
         log.info("N8 Crosslink %s – Dashboard auf http://%s:%s", __version__, host, port)
 

@@ -4,6 +4,8 @@
 #  FRN · DMR · Zello Bridge im Die-N8schicht-Design (nur Python, ohne SvxLink)
 #  Debian 12/13, Ubuntu 22.04+, Raspberry Pi OS, DietPi (amd64 / arm64 / armhf)
 # =============================================================================
+#  Umgebung: N8X_DB_ENCRYPT=0 (Datenbank NICHT verschlüsseln), N8X_DBSALT_FILE=DATEI (Salz aus Datei, erste Zeile)
+#  Weitere Aufrufe: --check-perms · --fix-perms · --diagnose · --build-vocoder · --db-encrypt · --db-key-recover
 set -euo pipefail
 
 APP_DIR="/opt/n8crosslink"
@@ -57,8 +59,7 @@ fix_perms() {
   local n=0 f dev="" mode=""
   [[ -d "$APP_DIR" ]] || return 0
   if [[ -f "$DB" ]]; then   # vor der Rechtekorrektur lesen (sqlite legt ggf. WAL-Dateien an)
-    dev=$(sqlite3 "$DB" "SELECT value FROM settings WHERE section='vocoder' AND key='usb_device'" 2>/dev/null | tr -d '"')
-    mode=$(sqlite3 "$DB" "SELECT value FROM settings WHERE section='vocoder' AND key='vocoder_mode'" 2>/dev/null | tr -d '"')
+    dev=$(dbget vocoder usb_device); mode=$(dbget vocoder vocoder_mode)
   fi
   n=$(find "$APP_DIR" -path "$DATA_DIR" -prune -o ! -type l \( ! -user root -o ! -group root -o -perm /022 \) -print 2>/dev/null | wc -l)
   rm -rf "$APP_DIR/.cache"
@@ -77,6 +78,7 @@ fix_perms() {
   chown -R "$SVC_USER:$SVC_USER" "$DATA_DIR"
   chmod 750 "$DATA_DIR"
   find "$DATA_DIR" -type f -name '*.db*' -exec chmod 640 {} +
+  find "$DATA_DIR" -maxdepth 1 -type f -name '.dbkey*' -exec chmod 600 {} +    # 🔐 Schlüssel der Datenbank (N8 DB-Crypt)
   [[ -f "$DATA_DIR/update.log" ]] && chmod 644 "$DATA_DIR/update.log"
   for f in n8crosslink.service n8crosslink-update.path n8crosslink-update.service; do
     [[ -f "/etc/systemd/system/$f" ]] && chown root:root "/etc/systemd/system/$f" && chmod 644 "/etc/systemd/system/$f"
@@ -97,6 +99,77 @@ fix_perms() {
   fi
   [[ -f "$APP_DIR/.source" ]] && { local src; src=$(cat "$APP_DIR/.source"); [[ -d "$src" ]] && chown -R root:root "$src" 2>/dev/null; } || true
   if (( n + m > 0 )); then ok "Berechtigungen geprüft – $((n + m)) Einträge korrigiert"; else ok "Berechtigungen geprüft – alles in Ordnung"; fi
+}
+
+# ---------------------------------------------------------------- Datenbank lesen (auch verschlüsselt)
+# Ein Wert aus der Datenbank – über das Programm als Dienstbenutzer (kann auch die verschlüsselte Datenbank lesen und legt
+# keine root-eigenen Dateien an); geht das nicht (alte Version, kein venv), wie früher mit dem sqlite3-Befehl.
+dbget() {   # dbget ABSCHNITT SCHLÜSSEL
+  local v=""
+  [[ -f "$DB" ]] || return 0
+  if [[ -x "$APP_DIR/venv/bin/python" ]] && id "$SVC_USER" &>/dev/null; then
+    v=$( (cd "$APP_DIR" && runuser -u "$SVC_USER" -- env N8X_DB="$DB" "$APP_DIR/venv/bin/python" -m n8crosslink.cli get "$1" "$2") 2>/dev/null) || v=""
+  fi
+  [[ -z "$v" ]] && v=$(sqlite3 "$DB" "SELECT value FROM settings WHERE section='$1' AND key='$2'" 2>/dev/null | tr -d '"')
+  printf '%s' "$v"
+}
+
+# ---------------------------------------------------------------- 🔐 N8 DB-Crypt: SQLCipher
+# Python-Paket sqlcipher3: fertiges Rad (amd64/arm64), sonst gegen libsqlcipher bauen (Raspberry Pi armhf, dauert einige Minuten).
+sc_ok() { [[ -x "$APP_DIR/venv/bin/python" ]] && "$APP_DIR/venv/bin/python" -c 'from sqlcipher3 import dbapi2' >/dev/null 2>&1; }
+install_sqlcipher() {
+  [[ -x "$APP_DIR/venv/bin/pip" ]] || return 1
+  sc_ok && return 0
+  "$APP_DIR/venv/bin/pip" install -q --prefer-binary sqlcipher3-binary >/dev/null 2>&1 || true
+  if ! sc_ok; then
+    info "Kein fertiges SQLCipher-Paket für $(uname -m) – wird gegen libsqlcipher gebaut (dauert einige Minuten) …"
+    apt-get install -y -qq --no-install-recommends libsqlcipher-dev build-essential python3-dev >/dev/null 2>&1 || true
+    "$APP_DIR/venv/bin/pip" install -q --no-binary sqlcipher3 sqlcipher3 >/dev/null 2>&1 || true
+  fi
+  sc_ok
+}
+db_encrypted() { [[ -s "$DB" ]] && [[ "$(head -c 15 "$DB" 2>/dev/null)" != "SQLite format 3" ]]; }
+norm_salt() { local x; x="$(printf '%s' "$1" | tr -d '[:space:]_-' | tr '[:lower:]' '[:upper:]')"
+  if [[ ${#x} -eq 40 && "$x" =~ ^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]+$ ]]; then echo "$x"; else printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; fi; }
+dbc_cli() { (cd "$APP_DIR" && runuser -u "$SVC_USER" -- env N8X_DB="$DB" "$@" "$APP_DIR/venv/bin/python" -m n8crosslink.cli "${DBC_CMD:-db-status}"); }
+# Assistent auf der Konsole: Salz erzeugen oder eigene Phrase, aufschreiben, noch einmal tippen – dann verschlüsseln.
+# Ohne Terminal (N8X_YES/kein tty) wird das Salz erzeugt und nur für root lesbar unter /root abgelegt.
+dbcrypt_assistant() {   # dbcrypt_assistant [rekey]
+  local SALT="" SALT2="" SMODE out
+  if [[ -n "${N8X_DBSALT_FILE:-}" ]]; then
+    [[ -f "$N8X_DBSALT_FILE" ]] || { warn "N8X_DBSALT_FILE nicht gefunden: $N8X_DBSALT_FILE"; return 1; }
+    SALT="$(head -n1 "$N8X_DBSALT_FILE")"
+  elif [[ -t 0 || -r /dev/tty ]] && [[ -z "${N8X_YES:-}" ]]; then
+    info "Das Salz ist dein Wiederherstellungsschlüssel – es wird nirgends gespeichert. Schreib es auf!"
+    ask_choice SMODE "Salz" 1 "Salz erzeugen lassen (empfohlen, 40 Zeichen in 8 Gruppen, ohne 0/O und 1/I)" "eigene Phrase (mindestens 20 Zeichen, zählt genau so, wie du sie tippst)"
+    if [[ "$SMODE" == 2 ]]; then
+      while :; do
+        ask_secret SALT "Eigenes Salz (min. 20 Zeichen)"
+        [[ ${#SALT} -ge 20 ]] || { warn "zu kurz"; continue; }
+        ask_secret SALT2 "Salz wiederholen"
+        [[ "$SALT" == "$SALT2" ]] && break
+        warn "Die Eingaben sind verschieden."
+      done
+    else
+      SALT="$(DBC_CMD=db-salt dbc_cli)"
+      echo
+      echo "   ${C}┌──────────────────────────────────────────────────┐${R}"
+      echo "   ${C}│${R}  ${Y}${B}${SALT}${R}  ${C}│${R}"
+      echo "   ${C}└──────────────────────────────────────────────────┘${R}"
+      info "Jetzt aufschreiben (Passwortsafe oder Papier an einem sicheren Ort)."
+      while :; do
+        ask SALT2 "Zur Kontrolle das Salz von deiner Notiz abtippen (Groß/klein, Leerzeichen, Striche egal)" ""
+        [[ "$(norm_salt "$SALT2")" == "$(norm_salt "$SALT")" ]] && break
+        warn "Stimmt nicht – bitte noch einmal von der Notiz abtippen."
+      done
+    fi
+  else
+    SALT="$(DBC_CMD=db-salt dbc_cli)"
+    ( umask 077; printf 'N8 Crosslink – Salz der Datenbank (N8 DB-Crypt)\n%s\nWiederherstellen: sudo %s/install.sh --db-key-recover\n' "$SALT" "$APP_DIR" > /root/n8crosslink-salz.txt )
+    warn "Salz erzeugt und in /root/n8crosslink-salz.txt abgelegt – an einen sicheren Ort übertragen und die Datei dann löschen!"
+  fi
+  if out=$(DBC_CMD=db-encrypt dbc_cli N8X_DBSALT="$SALT" 2>&1); then ok "${out#✔ }"; else warn "${out#✖ }"; return 1; fi
+  unset SALT SALT2
 }
 
 # ---------------------------------------------------------------- Zello-Schlüssel: Datei -> SQLite
@@ -302,6 +375,16 @@ check_perms() {
       (( n == 0 )) && ck ok data "Datenbank nur für $SVC_USER lesbar (640)" || ck bad data "$n Datenbankdateien nicht 640 (Passwörter und Schlüssel liegen darin)"
     else ck warn data "Datenbank $DB fehlt noch (wird beim ersten Start angelegt)"; fi
     [[ -f "$DATA_DIR/update.log" ]] && { [[ "$(stat -c %a "$DATA_DIR/update.log")" == 644 ]] && ck ok data "update.log lesbar (644)" || ck bad data "update.log nicht 644"; }
+    # 🔐 N8 DB-Crypt
+    [[ -f "$DATA_DIR/.dbkey" ]] && ck_mode data "$DATA_DIR/.dbkey" "$SVC_USER:$SVC_USER" 600 "Schlüssel der Datenbank (.dbkey)"
+    if db_encrypted; then
+      ck ok data "Datenbank verschlüsselt (SQLCipher, AES-256)"
+      sc_ok && ck ok data "SQLCipher installiert" || ck bad data "Datenbank ist verschlüsselt, aber SQLCipher (sqlcipher3) fehlt – der Dienst startet so nicht"
+      [[ -f "$DATA_DIR/.dbkey" ]] || ck bad data "Datenbank ist verschlüsselt, aber der Schlüssel (.dbkey) fehlt – sudo $APP_DIR/install.sh --db-key-recover"
+    elif [[ -f "$DB" ]]; then
+      sc_ok && ck warn data "Datenbank noch nicht verschlüsselt – Admin → System → 🛡️ Verschlüsselung" \
+            || ck bad data "SQLCipher (sqlcipher3) fehlt – ohne lässt sich die Datenbank nicht verschlüsseln"
+    fi
   else ck bad data "Datenordner $DATA_DIR fehlt"; fi
   # systemd
   for f in n8crosslink.service n8crosslink-update.path n8crosslink-update.service; do
@@ -390,6 +473,10 @@ print(json.dumps({"ok": not any(r["status"] == "bad" for r in rows), "bad": sum(
 }
 repair_perms() {   # prüfen → gezielt korrigieren → erneut prüfen; Rückgabe 0 = alles in Ordnung
   local before after f
+  # 🔐 SQLCipher fehlt (z. B. Update von vor 1.34.0 ohne fertiges Paket): zuerst nachinstallieren – „SQLCipher jetzt installieren“
+  if [[ -x "$APP_DIR/venv/bin/pip" ]] && ! sc_ok; then
+    info "SQLCipher installieren (Datenbank-Verschlüsselung) …"; install_sqlcipher && ok "SQLCipher installiert" || warn "SQLCipher ließ sich nicht installieren"
+  fi
   check_perms; before=$(perm_bad)
   if (( before == 0 )); then ok "Berechtigungen und sudo geprüft – $((${#CK[@]})) Prüfungen, alles in Ordnung"; perm_report fehler; return 0; fi
   warn "$before Fehler gefunden:"; perm_report fehler
@@ -437,6 +524,22 @@ if [[ "${1:-}" == "--fix-perms" ]]; then   # prüfen, Fehler korrigieren (auch s
   [[ $EUID -eq 0 ]] || fail "Bitte als root starten"
   echo "Berechtigungen und sudo prüfen & korrigieren (N8 Crosslink) …"; repair_perms; exit $?
 fi
+if [[ "${1:-}" == "--db-key-recover" ]]; then   # 🔐 Schlüsseldatei aus dem Salz neu anlegen (z. B. nur die Datenbank umgezogen)
+  [[ $EUID -eq 0 ]] || fail "Bitte als root starten"
+  db_encrypted || fail "Die Datenbank $DB ist nicht verschlüsselt – nichts wiederherzustellen."
+  sc_ok || install_sqlcipher || fail "SQLCipher fehlt und ließ sich nicht installieren"
+  ask_secret SALT "Salz der Datenbank (von deiner Notiz)"
+  if out=$(DBC_CMD=db-key-recover dbc_cli N8X_DBSALT="$SALT" 2>&1); then unset SALT; ok "${out#✔ }"; fix_perms >/dev/null; systemctl restart n8crosslink 2>/dev/null || true; exit 0; fi
+  unset SALT; fail "${out#✖ }"
+fi
+if [[ "${1:-}" == "--db-encrypt" ]]; then   # 🔐 Datenbank auf der Konsole verschlüsseln (wie der Assistent im Adminbereich)
+  [[ $EUID -eq 0 ]] || fail "Bitte als root starten"
+  db_encrypted && fail "Die Datenbank ist bereits verschlüsselt – neues Salz: Admin → System → 🛡️ Verschlüsselung"
+  sc_ok || install_sqlcipher || fail "SQLCipher fehlt und ließ sich nicht installieren"
+  systemctl stop n8crosslink 2>/dev/null || true
+  dbcrypt_assistant; rc=$?
+  fix_perms >/dev/null; systemctl start n8crosslink 2>/dev/null || true; exit $rc
+fi
 if [[ "${1:-}" == "--diagnose" ]]; then
   [[ $EUID -eq 0 ]] || fail "Bitte als root starten"
   {
@@ -460,6 +563,7 @@ if [[ "${1:-}" == "--diagnose" ]]; then
   echo "== Vocoder-Test: $( (cd "$APP_DIR" && runuser -u "$SVC_USER" -- env N8X_DB="$DB" "$APP_DIR/venv/bin/python" -m n8crosslink.cli vocoder-test) 2>&1 | tail -1)"
   echo "== Zello-Schlüssel: $(cli zello-key-info 2>&1 | tail -1); Schlüsseldateien: $(find "$APP_DIR" -maxdepth 2 -iname 'zello*.key' 2>/dev/null | wc -l)"
   echo "== sudo-Freigaben: $(grep -c NOPASSWD /etc/sudoers.d/n8crosslink 2>/dev/null || echo 0)"
+  echo "== Datenbank: $(db_encrypted && echo "verschlüsselt (SQLCipher), Schlüsseldatei $([[ -f "$DATA_DIR/.dbkey" ]] && echo vorhanden || echo FEHLT)" || echo 'unverschlüsselt'); SQLCipher: $(sc_ok && echo installiert || echo fehlt)"
   echo "== Öffentliches FRN-Fehlerprotokoll (http://log.freeradionetwork.de:60080/error_log.php) – Einträge zu Rufzeichen/Servern:"
   cli show frn 2>/dev/null | (cd "$APP_DIR" && "$APP_DIR/venv/bin/python" -c '
 import asyncio, json, sys
@@ -529,7 +633,7 @@ prog_sum() {
   { find "$APP_DIR/n8crosslink" -type f ! -path '*/__pycache__/*' ! -name '*.pyc' -print0 2>/dev/null | sort -z | xargs -0 -r md5sum
     md5sum "$APP_DIR/requirements.txt" "$VOC_LIB" /etc/systemd/system/n8crosslink.service 2>/dev/null
     [[ -x "$APP_DIR/venv/bin/pip" ]] && "$APP_DIR/venv/bin/pip" freeze 2>/dev/null
-    sqlite3 "$DB" "SELECT section, key, value FROM settings WHERE section IN ('vocoder')" 2>/dev/null
+    dbget vocoder vocoder_mode; dbget vocoder n8vocoder_lib
     ls /etc/systemd/system/n8crosslink.service.d/ 2>/dev/null; cat /etc/systemd/system/n8crosslink.service.d/*.conf 2>/dev/null
   } | md5sum | cut -c1-32
 }
@@ -566,6 +670,24 @@ fix_perms
 runuser -u "$SVC_USER" -- "$APP_DIR/venv/bin/python" -c "import sys; sys.path.insert(0, '$APP_DIR'); from n8crosslink.audio import gsm, opus; gsm.GsmEncoder(); opus.OpusEncoder()" \
   || fail "libgsm/libopus konnten nicht geladen werden"
 ok "Abhängigkeiten installiert, GSM- und Opus-Codec geprüft"
+
+# 🔐 N8 DB-Crypt: neue Installationen bekommen eine verschlüsselte SQLite-Datenbank (SQLCipher, AES-256). Aus einem Salz, das nur
+# du kennst, wird der Schlüssel abgeleitet (scrypt); der Dienst bewahrt nur den Schlüssel auf ($DATA_DIR/.dbkey, 600).
+if install_sqlcipher; then
+  ok "SQLCipher für die Datenbank-Verschlüsselung bereit"
+  if [[ "$MODE" == "neu" && ! -s "$DB" && "${N8X_DB_ENCRYPT:-1}" == "1" ]]; then
+    info "Die Datenbank enthält alles: Einstellungen mit den Zugangsdaten für FRN, DMR und Zello, Benutzer, Statistik."
+    info "Verschlüsselt ist eine Kopie der Datei ohne den Schlüssel nicht lesbar (Snapshots, ausgebaute SD-Karte, Weitergabe)."
+    if [[ -n "${N8X_DBSALT_FILE:-}" ]] || ask_yn "Datenbank verschlüsseln? (empfohlen)" j; then
+      chown "$SVC_USER:$SVC_USER" "$DATA_DIR"
+      dbcrypt_assistant || warn "Verschlüsselung nicht eingerichtet – später: Admin → System → 🛡️ Verschlüsselung"
+    else ok "Datenbank bleibt unverschlüsselt – jederzeit nachholen: Admin → System → 🛡️ Verschlüsselung"; fi
+  elif [[ "$MODE" != "neu" ]] && ! db_encrypted; then
+    info "Die Datenbank ist noch nicht verschlüsselt – der Assistent steht unter Admin → System → 🛡️ Verschlüsselung"
+  fi
+else
+  warn "SQLCipher ließ sich nicht installieren – die Datenbank bleibt vorerst unverschlüsselt (später: sudo $APP_DIR/install.sh --fix-perms)"
+fi
 
 
 if [[ "$MODE" == "neu" ]]; then
@@ -701,7 +823,7 @@ esac
 elif [[ "$MODE" != "setup" ]]; then
   step 4 "Einstellungen bleiben erhalten"; ok "$([[ "$MODE" == restored ]] && echo "aus dem Backup übernommen" || echo "Update-Modus")"
   # md380-emu (bis 1.3) und „droidstar“ (1.4/1.5) -> N8schicht-Vocoder; bauen nur wenn nötig; md380-emu entfernen
-  if sqlite3 "$DB" "SELECT value FROM settings WHERE section='vocoder' AND key='vocoder_mode'" 2>/dev/null | grep -qE 'md380|droidstar'; then
+  if dbget vocoder vocoder_mode | grep -qE 'md380|droidstar'; then
     setcfg vocoder vocoder_mode n8vocoder; ok "Vocoder auf den N8schicht-Vocoder umgestellt"
   fi
   if cli show vocoder | grep -q '"vocoder_mode": "n8vocoder"'; then build_vocoder || true; fi
@@ -773,6 +895,9 @@ if [[ "$MODE" == "neu" ]]; then
     ask LE_MAIL "E-Mail für Let's Encrypt" ""
     R=$("$APP_DIR/n8x-certs.sh" add "$SERVER_NAME" "$LE_MAIL" "$PORT" 80 443 2>&1 || true)
     if [[ "$R" == *'"ok": true'* ]]; then ok "HTTPS aktiv: https://${SERVER_NAME}"
+      if ask_yn "Webinterface nur noch verschlüsselt über https://${SERVER_NAME} erreichbar machen? (Web-Port $PORT nur lokal)" j; then
+        setcfg general web_host 127.0.0.1; systemctl restart n8crosslink; ok "Web-Port $PORT antwortet nur noch auf diesem Rechner – von außen nur HTTPS"
+      fi
     else warn "Zertifikat fehlgeschlagen – DNS/Port 80 prüfen, dann im Webinterface unter 🔒 Domains & HTTPS erneut"; fi
   fi
 fi

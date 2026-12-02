@@ -4,6 +4,13 @@
   python -m n8crosslink.cli --db DB admin BENUTZER        (Passwort über stdin)
   python -m n8crosslink.cli --db DB show [SECTION]
   python -m n8crosslink.cli --db DB users
+  python -m n8crosslink.cli --db DB get SECTION KEY       (ein Wert, ohne Anführungszeichen – für die Shell-Skripte)
+
+🔐 N8 DB-Crypt (Datenbank verschlüsseln, siehe n8_dbcrypt.py):
+  python -m n8crosslink.cli --db DB db-status             Zustand als JSON
+  python -m n8crosslink.cli --db DB db-salt               neues Salz erzeugen (wird nirgends gespeichert)
+  python -m n8crosslink.cli --db DB db-encrypt            Salz über N8X_DBSALT oder Eingabe – verschlüsselt sofort
+  python -m n8crosslink.cli --db DB db-key-recover        Schlüsseldatei aus dem Salz neu anlegen
 """
 from __future__ import annotations
 
@@ -42,7 +49,16 @@ def main() -> int:
     b.add_argument("--out", default=".")
     r = sub.add_parser("restore")
     r.add_argument("file")
+    g = sub.add_parser("get")
+    g.add_argument("section")
+    g.add_argument("key")
+    for c in ("db-status", "db-salt", "db-encrypt", "db-key-recover"):
+        sub.add_parser(c)
     args = ap.parse_args()
+    if args.cmd.startswith("db-"):
+        return dbcrypt_cli(args.cmd, args.db)
+    if args.cmd == "get":
+        return get_value(args.db, args.section, args.key)
     db = Database(args.db)
 
     if args.cmd == "set":
@@ -152,6 +168,74 @@ def main() -> int:
             print(f"{u['username']}\t{u['role']}")
         return 0
     return 1
+
+
+DBCRYPT_APP = "n8crosslink"          # Kennung für die Schlüsselableitung: gleiches Salz, eigener Schlüssel je N8-System
+
+
+def get_value(path: str, section: str, key: str) -> int:
+    """Einen Wert lesen, ohne etwas anzulegen – auch aus der verschlüsselten Datenbank (ersetzt ``sqlite3 crosslink.db …``)."""
+    from pathlib import Path
+
+    from . import n8_dbcrypt as dc
+    p = Path(path)
+    if section in DEFAULTS and key in DEFAULTS[section]:
+        val = DEFAULTS[section][key]
+    else:
+        val = None
+    if p.is_file() and p.stat().st_size:
+        try:
+            con, _ = dc.connect(p, dc.load_key(p.parent))
+            try:
+                row = con.execute("SELECT value FROM settings WHERE section=? AND key=?", (section, key)).fetchone()
+            finally:
+                con.close()
+        except Exception as e:  # noqa: BLE001
+            print(f"Datenbank nicht lesbar: {e}", file=sys.stderr)
+            return 2
+        if row:
+            val = json.loads(row[0])
+    if val is None:
+        return 1
+    print(val if isinstance(val, str) else json.dumps(val, ensure_ascii=False))
+    return 0
+
+
+def dbcrypt_cli(cmd: str, path: str) -> int:
+    """🔐 N8 DB-Crypt auf der Konsole – genutzt von install.sh (neue Installationen sind standardmäßig verschlüsselt)."""
+    from pathlib import Path
+
+    from . import n8_dbcrypt as dc
+    p = Path(path).resolve()
+    data, name = p.parent, p.name
+    if cmd == "db-status":
+        print(json.dumps(dc.status(data, name), ensure_ascii=False, indent=1))
+        return 0
+    if cmd == "db-salt":
+        print(dc.new_salt())
+        return 0
+    salt = os.environ.get("N8X_DBSALT")
+    if salt is None:
+        salt = getpass.getpass("Salz: ")
+    try:
+        if cmd == "db-key-recover":
+            fp = dc.recover(data, name, salt, DBCRYPT_APP, os.environ.get("SUDO_USER") or "console")
+            print(f"✔ Schlüsseldatei {data / dc.KEYFILE} neu angelegt – Fingerabdruck {fp}. Dienst starten: systemctl start n8crosslink")
+            return 0
+        if not dc.available():
+            print("✖ SQLCipher (Python-Paket sqlcipher3) fehlt – sudo /opt/n8crosslink/install.sh --fix-perms installiert es.", file=sys.stderr)
+            return 3
+        data.mkdir(parents=True, exist_ok=True)
+        job = dc.prepare(data, salt, DBCRYPT_APP, os.environ.get("SUDO_USER") or "console")
+        res = dc.apply_pending(data, name) or {}
+        if not res.get("ok"):
+            print(f"✖ {res.get('error')}", file=sys.stderr)
+            return 2
+        print(f"✔ Datenbank verschlüsselt (SQLCipher, AES-256) – Fingerabdruck {job['fingerprint']}")
+        return 0
+    except dc.CryptError as e:
+        print(f"✖ {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

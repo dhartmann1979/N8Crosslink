@@ -108,6 +108,26 @@ allem, was die Seite lädt (`/api/state`, `/api/events`, `/api/lastheard`, `/api
 
 Angemeldete Admins sehen alles; nach dem An- oder Abmelden baut die Seite die Live-Verbindung neu auf.
 
+## 🛡️ Verschlüsselung (ab 1.34.0)
+
+Datenbank mit SQLCipher verschlüsselt (N8 DB-Crypt), Übersicht aller Verbindungen zu den anderen N8-Systemen mit ihrem Schutz, FRN
+Master & Backup nur noch über HTTPS: eigene Seite **[VERSCHLUESSELUNG.md](VERSCHLUESSELUNG.md)**.
+
+## 🧹 Datenbank-Pflege einmal pro Woche (N8 DB-Wartung 1.1)
+
+Jedes N8-System mit SQLite pflegt seine Datenbank **jede Woche automatisch** – in der Nacht von Samstag auf Sonntag um 04:00:
+
+1. **Prüfen** (`PRAGMA quick_check`) – eine beschädigte Datenbank wird nie verkleinert, der Befund steht im Protokoll.
+2. **Verkleinern** – beim ersten Mal ein vollständiges `VACUUM` (nur mit genug freiem Platz) und Umstellung auf `auto_vacuum = INCREMENTAL`,
+   danach gibt `incremental_vacuum` jede Woche den freien Platz zurück.
+3. **Optimieren** – `ANALYZE` und `PRAGMA optimize`.
+4. **Aufräumen** – die `-wal`-Datei wird geleert (`wal_checkpoint(TRUNCATE)`).
+
+War das Gerät zur geplanten Zeit aus, holt es die Pflege nach spätestens 8 Tagen nach. Das Ergebnis (Größe vorher/nachher, Dauer, Fehler)
+steht in `dbmaint.json` im Datenordner und im Dienstprotokoll (`journalctl -u <Dienst> | grep "database maintenance"`).
+
+N8 Crosslink: gepflegt wird `crosslink.db` im Datenordner.
+
 ## Reverse-Proxy davor (empfohlen)
 
 N8 Crosslink bringt kein eigenes HTTPS mit. Soll das Dashboard aus dem Internet erreichbar sein, gehört ein **Reverse-Proxy** mit HTTPS davor –

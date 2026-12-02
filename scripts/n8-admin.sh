@@ -17,7 +17,7 @@
 #    n8-admin.sh crashes-clear          alle Befunde samt Protokollen löschen (bereinigen)
 #
 #  Projektdaten stehen in n8-admin.conf neben diesem Skript (Name, Dienste, Datenordner, Hooks: n8_layout, n8_version,
-#  n8_post_update, n8_sudo_extra, n8_restart, n8_check_extra, n8_fix_extra).
+#  n8_post_update, n8_sudo_extra, n8_restart, n8_check_extra, n8_fix_extra, n8_keepalive_extra).
 #  Aus dem Webinterface kommt der Aufruf per sudo aus der Sandbox des Dienstes (ProtectSystem: /etc schreibgeschützt);
 #  dann startet sich das Skript als kurzlebiger systemd-Dienst außerhalb der Sandbox neu.
 # =============================================================================
@@ -49,6 +49,9 @@ N8_RESTART_PATHS=(); N8_RESTART_WATCH=(); N8_RESTART_IGNORE="docs/ tests/ .githu
 # Keep-Alive: Prüfungen „Unit|Art|Ziel|Bezeichnung“ (Art: http = URL antwortet, tcp = host:port nimmt an, fn = Funktion aus der .conf,
 # health = Punkt aus /api/n8/health der Anwendung („URL#punkt“, z. B. Verbindung des Protokolls), unit = nur „läuft“), Dienste mit Verbindungen nach draußen (nach einem Internet-Ausfall neu starten), Gegenstellen fürs Internet
 N8_KA_CHECKS=(); N8_KA_NET_UNITS=(); N8_KA_NET_HOSTS="1.1.1.1:443 9.9.9.9:443 github.com:443"
+# N8_JOURNAL_NOISE  „unit|regulärer Ausdruck|Bezeichnung“ – harmlose Journal-Zeilen eines Dienstes (Gegenstelle legt auf,
+#                   Verbindung ohne Anmeldung …): im Befund nur gezählt, nicht zwischen den echten Fehlern aufgeführt
+N8_JOURNAL_NOISE=()
 N8_KA_FAILS=3        # so viele Minuten hintereinander krank → Neustart
 N8_KA_MAX_HOUR=4     # höchstens so viele Neustarts je Dienst und Stunde (gegen Neustart-Schleifen)
 # Absturz-Wächter: überwachte Dienste (leer = Hauptdienst + N8_UNITS + Dienste der Keep-Alive-Prüfungen, nur *.service),
@@ -57,7 +60,7 @@ N8_CRASH_UNITS=(); N8_CRASH_KEEP=300
 N8_WEB_UNIT=""      # Dienst des Webinterfaces – muss sudo dürfen (NoNewPrivileges=no); leer = N8_MAIN_UNIT
 N8_APP_GROUP=root   # Gruppe des Programmverzeichnisses (z. B. die des Dienstes, wenn „andere“ gar nichts lesen sollen)
 APP=""; SVC_USER=""; STATE_DIR=""
-n8_layout() { :; }; n8_post_update() { :; }; n8_sudo_extra() { :; }; n8_check_extra() { :; }; n8_fix_extra() { :; }; n8_restart() { n8_restart_changed; }
+n8_layout() { :; }; n8_post_update() { :; }; n8_sudo_extra() { :; }; n8_check_extra() { :; }; n8_fix_extra() { :; }; n8_keepalive_extra() { :; }; n8_restart() { n8_restart_changed; }
 # shellcheck source=/dev/null
 . "$CONF"
 unit_val() { sed -n "s/^$2=//p" "/etc/systemd/system/$1" 2>/dev/null | head -1; }
@@ -70,6 +73,22 @@ SUDOERS="/etc/sudoers.d/${N8_ID}-n8admin"
 ADMIN_JSON="$STATE_DIR/n8-admin.json"
 UPD_PATH="${N8_ID}-update.path"; UPD_SVC="${N8_ID}-update.service"
 KA_TIMER="${N8_ID}-keepalive.timer"; KA_SVC="${N8_ID}-keepalive.service"
+# Interner Zustand des Keep-Alive (Zähler, Neustarts): nur für root, nicht im Datenordner des Dienstes
+[[ -n "${KA_PRIV:-}" ]] || KA_PRIV="/var/lib/n8-admin/${N8_ID}"; KA_ST="$KA_PRIV/keepalive.state"
+
+# ---------------------------------------------------------------- Datenordner sicher anfassen
+# Der Datenordner gehört dem Dienstbenutzer. root schreibt, kürzt, löscht und ändert Rechte dort nur mit dessen Rechten:
+# ein vom Dienst angelegter Symlink (z. B. keepalive.log → /etc/shadow) trifft so nichts, was ihm nicht ohnehin gehört.
+# chown nur mit -h (folgt keinem Symlink).
+as_svc() {
+  if [[ $EUID -eq 0 ]] && id "$SVC_USER" &>/dev/null; then
+    if command -v setpriv >/dev/null 2>&1; then setpriv --reuid="$SVC_USER" --regid="$SVC_USER" --init-groups -- "$@"
+    else runuser -u "$SVC_USER" -- "$@"; fi
+  else "$@"; fi
+}
+svc_own() { id "$SVC_USER" &>/dev/null || return 0; chown -h "$SVC_USER:$SVC_USER" "$@" 2>/dev/null; return 0; }   # svc_own DATEI …
+svc_put() { as_svc tee "$1" >/dev/null; }              # svc_put DATEI < inhalt
+svc_add() { as_svc tee -a "$1" >/dev/null; }           # svc_add DATEI < zeile
 
 # ---------------------------------------------------------------- Sandbox des Dienstes verlassen
 case "${1:-}" in
@@ -124,8 +143,8 @@ sudo_setup() {
   sudo_rules "$T"
   if visudo -cf "$T" >/dev/null 2>&1; then
     install -o root -g root -m 0440 "$T" "$SUDOERS"
-    mkdir -p "$STATE_DIR"; admin_json > "$ADMIN_JSON"
-    id "$SVC_USER" &>/dev/null && chown "$SVC_USER:$SVC_USER" "$ADMIN_JSON"; chmod 640 "$ADMIN_JSON"
+    mkdir -p "$STATE_DIR"; [[ -L "$ADMIN_JSON" ]] && rm -f "$ADMIN_JSON"; svc_own "$STATE_DIR" "$ADMIN_JSON"
+    admin_json | svc_put "$ADMIN_JSON"; as_svc chmod 640 "$ADMIN_JSON" 2>/dev/null || true
     ok "sudo fürs Webinterface eingerichtet ($(grep -c NOPASSWD "$SUDOERS") freigegebene Befehle, mit visudo geprüft)"
   else
     warn "sudoers-Datei ungültig – nicht übernommen"; visudo -cf "$T" || true
@@ -242,10 +261,10 @@ setup_crashwatch() {
     js+="$sep{\"unit\": \"$u\", \"label\": \"$(crash_label "$u" | sed 's/"/\x27/g')\", \"restart\": \"$rs\"}"; sep=", "; n=$((n + 1))
   done
   systemctl daemon-reload >/dev/null 2>&1 || true
-  mkdir -p "$STATE_DIR/crash"
-  printf '{"version": 1, "time": %s, "units": [%s]}\n' "$(date +%s)" "$js" > "$STATE_DIR/crashwatch.json"
-  chmod 644 "$STATE_DIR/crashwatch.json"; chmod 750 "$STATE_DIR/crash"
-  id "$SVC_USER" &>/dev/null && chown "$SVC_USER:$SVC_USER" "$STATE_DIR/crashwatch.json" "$STATE_DIR/crash"
+  svc_own "$STATE_DIR" "$STATE_DIR/crash" "$STATE_DIR/crashwatch.json"
+  as_svc mkdir -p "$STATE_DIR/crash" 2>/dev/null || mkdir -p "$STATE_DIR/crash"
+  printf '{"version": 1, "time": %s, "units": [%s]}\n' "$(date +%s)" "$js" | svc_put "$STATE_DIR/crashwatch.json"
+  as_svc chmod 644 "$STATE_DIR/crashwatch.json" 2>/dev/null; as_svc chmod 750 "$STATE_DIR/crash" 2>/dev/null; svc_own "$STATE_DIR/crash"
   ok "Absturz-Wächter eingerichtet ($n Dienste: $(crash_units | tr '\n' ' '))"
 }
 # crash_record UNIT ART URSACHE QUELLE NEUGESTARTET [mit-Journal 0/1] – Befund schreiben (JSON sicher über python3)
@@ -254,22 +273,44 @@ crash_record() {
   [[ "$u" =~ ^[A-Za-z0-9@._-]+$ ]] || ok_u=0
   (( ok_u )) || return 0
   mkdir -p "$STATE_DIR/crash"
-  N8C_DIR="$STATE_DIR" N8C_UNIT="$u" N8C_KIND="$2" N8C_REASON="$3" N8C_SOURCE="$4" N8C_RESTARTED="$5" N8C_JOURNAL="${6:-1}" \
+  local noise="" e
+  for e in "${N8_JOURNAL_NOISE[@]}"; do [[ "${e%%|*}" == "$u" ]] && noise+="${e#*|}"$'\n'; done
+  N8C_NOISE="$noise" N8C_DIR="$STATE_DIR" N8C_UNIT="$u" N8C_KIND="$2" N8C_REASON="$3" N8C_SOURCE="$4" N8C_RESTARTED="$5" N8C_JOURNAL="${6:-1}" \
   N8C_LABEL="$(crash_label "$u")" N8C_APP="$N8_NAME" N8C_RESULT="${SERVICE_RESULT:-}" N8C_CODE="${EXIT_CODE:-}" N8C_STATUS="${EXIT_STATUS:-}" \
   timeout 40 python3 - <<'PY' 2>&1 | logger -t "$N8_ID-crash" 2>/dev/null || true
-import json, os, re, secrets, subprocess, time
+import json, os, re, secrets, stat, subprocess, time
 E = os.environ
 d, unit, kind = E["N8C_DIR"], E["N8C_UNIT"], E["N8C_KIND"]
-cdir = os.path.join(d, "crash")
 now = time.time()
 cid = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
+# Der Datenordner gehört dem Dienst: alles relativ zu geöffneten Ordnern und ohne Symlinks (O_NOFOLLOW) – sonst könnte ein
+# Link wie crash → /etc oder crashes.jsonl → /etc/passwd root dazu bringen, fremde Dateien zu lesen oder zu beschreiben.
+NOF = os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
+SFD = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    os.mkdir("crash", 0o750, dir_fd=SFD)
+except FileExistsError:
+    pass
+CFD = os.open("crash", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=SFD)
 
-def read(p, n=200000):
+def _regular(fd):
+    st = os.fstat(fd)
+    return stat.S_ISREG(st.st_mode) and st.st_nlink == 1
+
+def read(name, n=200000):
     try:
-        with open(p, encoding="utf-8", errors="replace") as f:
-            return f.read()[-n:]
+        fd = os.open(name, os.O_RDONLY | NOF, dir_fd=CFD)
     except OSError:
         return ""
+    with os.fdopen(fd, encoding="utf-8", errors="replace") as f:
+        return f.read()[-n:] if _regular(fd) else ""
+
+def wopen(name, flags, dfd, mode=0o640):
+    fd = os.open(name, os.O_WRONLY | NOF | flags, mode, dir_fd=dfd)
+    if not _regular(fd):
+        os.close(fd)
+        raise OSError("keine normale Datei: " + name)
+    return fd
 
 def run(*cmd):
     try:
@@ -280,8 +321,12 @@ def run(*cmd):
 service, reason, extra = E.get("N8C_LABEL") or unit, E["N8C_REASON"], []
 # Dateien der Anwendung je Dienst (crash/last-<unit>.json …), ältere Fassung ohne Dienstnamen als Rückfall
 def own(name, ext):
-    p = os.path.join(cdir, f"{name}-{unit}{ext}")
-    return p if os.path.exists(p) else os.path.join(cdir, name + ext)
+    p = f"{name}-{unit}{ext}"
+    try:
+        os.stat(p, dir_fd=CFD, follow_symlinks=False)
+        return p
+    except OSError:
+        return name + ext
 # Befund der Anwendung: Hänger der Event-Loop (crash/last-<unit>.json, höchstens 15 min alt)
 f_last, f_fault, f_svcs = own("last", ".json"), own("fault", ".log"), own("services", ".json")
 try:
@@ -292,16 +337,16 @@ if isinstance(last, dict) and now - float(last.get("time") or 0) < 900:
     if last.get("service"):
         service = str(last["service"])[:120]
     reason += " – " + str(last.get("reason") or "")[:200]
-    extra.append(f"=== Befund der Anwendung (crash/{os.path.basename(f_last)}) ===\n" + str(last.get("reason") or "") + "\n\n" + str(last.get("detail") or ""))
+    extra.append(f"=== Befund der Anwendung (crash/{f_last}) ===\n" + str(last.get("reason") or "") + "\n\n" + str(last.get("detail") or ""))
     try:
-        os.remove(f_last)
+        os.unlink(f_last, dir_fd=CFD)
     except OSError:
         pass
 # faulthandler-Ausgabe (Python-Stack aller Threads beim harten Ende): nur der Teil seit dem letzten Start, falls er etwas enthält
 fault = read(f_fault)
 blk = fault.rsplit("\n=== ", 1)[-1] if fault else ""
 if "Fatal Python error" in blk or "most recent call first" in blk:
-    extra.append(f"=== Python-Stack beim Ende (crash/{os.path.basename(f_fault)}) ===\n" + blk[-60000:])
+    extra.append(f"=== Python-Stack beim Ende (crash/{f_fault}) ===\n" + blk[-60000:])
     m = re.search(r"Fatal Python error: ([^\n]+)", blk)
     if m and m.group(1) not in reason:
         reason += f" ({m.group(1).strip()[:120]})"
@@ -322,11 +367,34 @@ if "Fatal Python error" in blk or "most recent call first" in blk:
             break
     if hits and not (isinstance(last, dict) and last.get("service")):
         service = " ← ".join(hits)
-    with open(f_fault, "a", encoding="utf-8") as f:
-        f.write("\n=== (Befund " + cid + " festgehalten) ===\n")
+    try:
+        fd = wopen(f_fault, os.O_APPEND, CFD)
+        os.write(fd, ("\n=== (Befund " + cid + " festgehalten) ===\n").encode())
+        os.close(fd)
+    except OSError:
+        pass
 if E.get("N8C_JOURNAL") == "1":
     j = run("journalctl", "-u", unit, "-n", "200", "--no-pager", "-o", "short-iso")
-    extra.append("=== Journal des Dienstes (letzte 200 Zeilen) ===\n" + j)
+    # harmlose Zeilen (N8_JOURNAL_NOISE) nur zählen – damit die echten Fehler nicht zwischen hundert Abmeldungen untergehen
+    rules = []
+    for ln in (E.get("N8C_NOISE") or "").splitlines():
+        rx, _, lab = ln.rpartition("|")
+        try:
+            rules.append((re.compile(rx), lab or rx))
+        except re.error:
+            pass
+    keep, noise = [], {}
+    for ln in j.splitlines():
+        hit = next((lab for rx, lab in rules if rx.search(ln)), None)
+        if hit:
+            noise[hit] = noise.get(hit, 0) + 1
+        else:
+            keep.append(ln)
+    if noise:
+        extra.append("=== Journal des Dienstes (letzte 200 Zeilen, ohne harmlose Meldungen) ===\n" + ("\n".join(keep) or "(nur harmlose Meldungen)"))
+        extra.append("=== Ausgeblendet (harmlos) ===\n" + "\n".join(f"{n:4d}× {k}" for k, n in sorted(noise.items(), key=lambda kv: -kv[1])))
+    else:
+        extra.append("=== Journal des Dienstes (letzte 200 Zeilen) ===\n" + j)
     if E.get("N8C_RESULT") == "core-dump" and subprocess.run(["sh", "-c", "command -v coredumpctl"], capture_output=True).returncode == 0:
         extra.append("=== Coredump ===\n" + "\n".join(run("coredumpctl", "info", "-1", "--no-pager", "_SYSTEMD_UNIT=" + unit).splitlines()[:80]))
     if kind == "oom":
@@ -334,13 +402,13 @@ if E.get("N8C_JOURNAL") == "1":
 head = [f"{E.get('N8C_APP') or 'N8'} – Befund {cid}", f"Zeit:     {time.strftime('%Y-%m-%d %H:%M:%S')}", f"Dienst:   {unit}",
         f"Teil:     {service}", f"Ursache:  {reason}", f"systemd:  Result={E.get('N8C_RESULT') or '-'} Exit={E.get('N8C_CODE') or '-'}/{E.get('N8C_STATUS') or '-'}",
         f"Neustart: {'ja (automatisch)' if E.get('N8C_RESTARTED') == '1' else 'nein'}", f"Quelle:   {E.get('N8C_SOURCE')}"]
-os.makedirs(cdir, exist_ok=True)
-with open(os.path.join(cdir, cid + ".log"), "w", encoding="utf-8") as f:
-    f.write("\n".join(head) + "\n\n" + "\n\n".join(extra) + "\n")
+fd = wopen(cid + ".log", os.O_CREAT | os.O_EXCL, CFD)
+os.write(fd, ("\n".join(head) + "\n\n" + "\n\n".join(extra) + "\n").encode("utf-8", "replace"))
+os.close(fd)
 entry = {"id": cid, "time": round(now, 3), "unit": unit, "app": E.get("N8C_APP", ""), "service": service, "kind": kind,
          "reason": reason[:400], "source": E.get("N8C_SOURCE", ""), "restarted": E.get("N8C_RESTARTED") == "1", "log": cid + ".log",
          "result": E.get("N8C_RESULT", ""), "exit": (E.get("N8C_CODE", "") + "/" + E.get("N8C_STATUS", "")).strip("/")}
-fd = os.open(os.path.join(d, "crashes.jsonl"), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o640)
+fd = wopen("crashes.jsonl", os.O_APPEND | os.O_CREAT, SFD)
 os.write(fd, (json.dumps(entry, ensure_ascii=False) + "\n").encode())
 os.close(fd)
 print(f"💥 {unit}: {kind} – {service}: {reason} (crash/{cid}.log)")
@@ -349,8 +417,9 @@ PY
 }
 crash_own() {   # Befunde gehören dem Dienstbenutzer (das Webinterface markiert sie als gelesen), nur für ihn lesbar
   id "$SVC_USER" &>/dev/null || return 0
-  chown -R "$SVC_USER:$SVC_USER" "$STATE_DIR/crash" 2>/dev/null; chown "$SVC_USER:$SVC_USER" "$STATE_DIR/crashes.jsonl" 2>/dev/null
-  chmod 750 "$STATE_DIR/crash" 2>/dev/null; chmod 640 "$STATE_DIR/crashes.jsonl" "$STATE_DIR"/crash/*.log 2>/dev/null
+  chown -R -P -h "$SVC_USER:$SVC_USER" "$STATE_DIR/crash" 2>/dev/null; svc_own "$STATE_DIR/crashes.jsonl"
+  as_svc chmod 750 "$STATE_DIR/crash" 2>/dev/null
+  as_svc find "$STATE_DIR/crashes.jsonl" "$STATE_DIR/crash" -maxdepth 1 -type f \( -name crashes.jsonl -o -name '*.log' \) -exec chmod 640 {} + 2>/dev/null
   return 0
 }
 crash_hook() {   # crash_hook UNIT – systemd ExecStopPost=+ (als root), nach JEDEM Ende des Dienstes
@@ -422,7 +491,7 @@ crash_trim() {   # nur die letzten N8_CRASH_KEEP Befunde behalten, verwaiste Pro
   local f="$STATE_DIR/crashes.jsonl"
   [[ -f "$f" ]] || return 0
   (( $(wc -l < "$f") > N8_CRASH_KEEP )) || return 0
-  N8C_DIR="$STATE_DIR" N8C_KEEP="$N8_CRASH_KEEP" python3 - <<'PY' || true
+  N8C_DIR="$STATE_DIR" N8C_KEEP="$N8_CRASH_KEEP" as_svc python3 - <<'PY' || true
 import json, os
 d = os.environ["N8C_DIR"]; keep = int(os.environ["N8C_KEEP"])
 p = os.path.join(d, "crashes.jsonl")
@@ -446,8 +515,8 @@ PY
 crash_clear() {   # alle Befunde und ihre Protokolle löschen (wie „🗑 Alle löschen“ im Webinterface)
   local n=0
   [[ -s "$STATE_DIR/crashes.jsonl" ]] && n=$(grep -c . "$STATE_DIR/crashes.jsonl" || true)
-  : > "$STATE_DIR/crashes.jsonl" 2>/dev/null || true
-  find "$STATE_DIR/crash" -maxdepth 1 -type f \( -name '*.log' -o -name 'ack.json' \) ! -name 'fault-*' -delete 2>/dev/null || true
+  as_svc truncate -s 0 "$STATE_DIR/crashes.jsonl" 2>/dev/null || true
+  as_svc find "$STATE_DIR/crash" -maxdepth 1 -type f \( -name '*.log' -o -name 'ack.json' \) ! -name 'fault-*' -delete 2>/dev/null || true
   ok "$n Befund(e) gelöscht"
 }
 crash_show() {
@@ -636,9 +705,9 @@ fix_perms() {
     for d in "${N8_DATA_DIRS[@]}"; do install -d -o "$SVC_USER" -g "$SVC_USER" -m "$N8_DATA_MODE" "$d"; done
     for d in "${N8_DATA_DIRS[@]}" "${N8_WRITABLE_IN_APP[@]}" "${N8_EXTRA_OWNED[@]}"; do [[ -e "$d" ]] && chown -R "$SVC_USER:$SVC_USER" "$d"; done
     for d in "${N8_DATA_DIRS[@]}"; do chmod "$N8_DATA_MODE" "$d"; done
-    for d in "$STATE_DIR/update.log" "$STATE_DIR/update.result"; do [[ -f "$d" ]] && chown root:root "$d" && chmod 644 "$d"; done
+    for d in "$STATE_DIR/update.log" "$STATE_DIR/update.result"; do [[ -f "$d" && ! -L "$d" ]] && svc_own "$d" && as_svc chmod 644 "$d"; done
   fi
-  for g in "${N8_SECRETS[@]}"; do IFS='|' read -r x f <<<"$g"; for d in $x; do [[ -f "$d" ]] && chmod "$f" "$d"; done; done
+  for g in "${N8_SECRETS[@]}"; do IFS='|' read -r x f <<<"$g"; for d in $x; do [[ -f "$d" && ! -L "$d" ]] && chmod "$f" "$d"; done; done
   local ent u
   for ent in "${N8_UNITS[@]}"; do IFS='|' read -r u _ <<<"$ent"; [[ -f "/etc/systemd/system/$u" ]] && chown root:root "/etc/systemd/system/$u" && chmod 644 "/etc/systemd/system/$u"; done
   if [[ -n "$(git -C "$APP" rev-parse --git-dir 2>/dev/null)" ]]; then
@@ -749,8 +818,8 @@ health() {   # Webinterface lebt? Jede HTTP-Antwort zählt (auch 301/401/403 –
   return 1
 }
 result() {  # result ok from to message
-  printf '{"ok": %s, "from": "%s", "to": "%s", "time": %s, "message": "%s"}\n' "$1" "$2" "$3" "$(date +%s)" "${4//\"/\'}" > "$STATE_DIR/update.result"
-  chmod 644 "$STATE_DIR/update.result" 2>/dev/null || true
+  printf '{"ok": %s, "from": "%s", "to": "%s", "time": %s, "message": "%s"}\n' "$1" "$2" "$3" "$(date +%s)" "${4//\"/\'}" | svc_put "$STATE_DIR/update.result"
+  as_svc chmod 644 "$STATE_DIR/update.result" 2>/dev/null || true
 }
 version_of() { n8_version 2>/dev/null || git_ describe --tags --always 2>/dev/null || echo "?"; }
 do_update() {
@@ -758,8 +827,10 @@ do_update() {
   mkdir -p "$STATE_DIR"
   if [[ "$auto" == --auto ]]; then
     rm -f "$STATE_DIR/update.request"
-    exec > >(tee "$STATE_DIR/update.log") 2>&1
-    chmod 644 "$STATE_DIR/update.log" 2>/dev/null || true
+    [[ -L "$STATE_DIR/update.log" ]] && rm -f "$STATE_DIR/update.log"
+    svc_own "$STATE_DIR/update.log" "$STATE_DIR/update.result"
+    exec > >(as_svc tee "$STATE_DIR/update.log") 2>&1
+    as_svc chmod 644 "$STATE_DIR/update.log" 2>/dev/null || true
   fi
   echo "=== $N8_NAME: Update gestartet $(date '+%d.%m.%Y %H:%M:%S') ==="
   [[ -n "$(git_ rev-parse --git-dir 2>/dev/null)" ]] || { result false "?" "?" "kein git-Checkout in $APP"; fail "$APP ist kein git-Checkout"; }
@@ -817,13 +888,26 @@ do_update() {
 # Dienste mit Verbindungen nach draußen neu, und meldet sich bei einer Heartbeat-Adresse (Uptime Kuma, Healthchecks.io …).
 # Einstellungen (vom Webinterface geschrieben, hier nur gelesen – nie ausgeführt): $STATE_DIR/keepalive.conf
 # Zustand fürs Webinterface: $STATE_DIR/keepalive.json · Protokoll: $STATE_DIR/keepalive.log · Halt: $STATE_DIR/keepalive.hold/<unit>
-ka_log() { local l; l="$(date '+%Y-%m-%d %H:%M:%S') $*"; echo "$l"; echo "$l" >> "$STATE_DIR/keepalive.log"; logger -t "$N8_ID-keepalive" -- "$*" 2>/dev/null || true; }
+ka_log() { local l; l="$(date '+%Y-%m-%d %H:%M:%S') $*"; echo "$l"; echo "$l" | svc_add "$STATE_DIR/keepalive.log"; logger -t "$N8_ID-keepalive" -- "$*" 2>/dev/null || true; }
 ka_conf() {   # ka_conf schlüssel vorgabe – nur erlaubte Zeichen, keine Shell
-  local v; v="$(sed -n "s/^$1=//p" "$STATE_DIR/keepalive.conf" 2>/dev/null | tail -1 | tr -d '\r')"
+  local v; v="$(as_svc sed -n "s/^$1=//p" "$STATE_DIR/keepalive.conf" 2>/dev/null | tail -1 | tr -d '\r')"
   [[ "$v" =~ ^[A-Za-z0-9._~:/?#@!\&+,\;=%-]*$ ]] || v=""
   echo "${v:-$2}"
 }
 ka_tcp() { local h="${1%:*}" p="${1##*:}"; timeout 4 bash -c "exec 3<>/dev/tcp/$h/$p" 2>/dev/null; }
+# ka_listen [HOST:]PORT – lauscht ein Dienst auf dem Port? Fragt nur den Kernel (ss bzw. /proc/net/tcp*), baut KEINE
+# Verbindung auf: Dienste wie der Java-FRN-Server werten eine Verbindung ohne Anmeldung als Protokollfehler
+# („Client behaviour not FRN protocol compliant (no input)“) und füllen damit jede Minute ihr Protokoll.
+ka_listen() {
+  local p="${1##*:}" hex
+  [[ "$p" =~ ^[0-9]{1,5}$ ]] || return 1
+  if command -v ss >/dev/null 2>&1; then ss -Hltn "sport = :$p" 2>/dev/null | grep -q . && return 0; fi
+  printf -v hex ':%04X' "$p"
+  local f; for f in /proc/net/tcp /proc/net/tcp6; do
+    [[ -r "$f" ]] && awk -v h="$hex" 'FNR > 1 && $4 == "0A" && toupper($2) ~ (h "$") { ok = 1 } END { exit !ok }' "$f" && return 0
+  done
+  return 1
+}
 # ka_local URL – Weiterleitung (z. B. http → https, wenn die Anwendung HTTPS selbst macht) auf denselben Weg bei 127.0.0.1 umbiegen:
 # so wird immer die Anwendung auf diesem Rechner gefragt, nie die öffentliche Adresse (Hairpin-NAT, Zertifikat, „nur lokal“).
 ka_local() {
@@ -884,11 +968,17 @@ ka_json() {   # ka_json DATEI SCHLÜSSEL [WERT] – kleiner Zustandsspeicher „
 }
 do_keepalive() {
   local -; set +e +o pipefail
-  mkdir -p "$STATE_DIR/keepalive.hold"; id "$SVC_USER" &>/dev/null && chown "$SVC_USER:$SVC_USER" "$STATE_DIR/keepalive.hold"
+  # Dateien älterer Fassungen (von root angelegt) übernehmen – ohne einem Symlink zu folgen
+  svc_own "$STATE_DIR/keepalive.hold" "$STATE_DIR/keepalive.log" "$STATE_DIR/keepalive.json"
+  as_svc mkdir -p "$STATE_DIR/keepalive.hold" 2>/dev/null || true
+  install -d -o root -g root -m 0700 "$KA_PRIV"
+  [[ -L "$STATE_DIR/keepalive.state" ]] || { [[ -f "$STATE_DIR/keepalive.state" && ! -f "$KA_ST" ]] && as_svc cat "$STATE_DIR/keepalive.state" > "$KA_ST" 2>/dev/null; }
+  rm -f "$STATE_DIR/keepalive.state"
   local done_units=""
-  local st="$STATE_DIR/keepalive.state" now ent u kind tgt label act healthy why fails last hour n rows="" sep="" allok=1 restarted=0
+  local st="$KA_ST" now ent u kind tgt label act healthy why fails last hour n rows="" sep="" allok=1 restarted=0
   now=$(date +%s)
   [[ "$(ka_conf enabled 1)" == 0 ]] && { ka_write "$now" "aus" ""; return 0; }
+  n8_keepalive_extra || true   # projekteigene Nacharbeiten (z. B. eine halbe Umstellung zu Ende bringen)
   local pause; pause=$(ka_conf paused_until 0); [[ "$pause" =~ ^[0-9]+$ ]] || pause=0
   # --- Internet
   local net=1 down_since back=""
@@ -923,6 +1013,7 @@ do_keepalive() {
       case "$kind" in
         http) ka_http "$tgt" || { healthy=0; why="keine Antwort von $tgt"; } ;;
         tcp)  ka_tcp "$tgt" || { healthy=0; why="Port $tgt nimmt nichts an"; } ;;
+        listen) ka_listen "$tgt" || { healthy=0; why="auf Port ${tgt##*:} lauscht niemand"; } ;;
         health) why="$(ka_health "$tgt" 2>&1)"; case $? in 0) why="" ;; 2) healthy=3 ;; *) healthy=0 ;; esac ;;
         fn)   why="$("$tgt" 2>&1)"; [[ $? == 0 ]] && why="" || { healthy=0; why="$(tail -1 <<<"$why")"; why="${why:-Prüfung $tgt fehlgeschlagen}"; } ;;
       esac
@@ -976,17 +1067,16 @@ do_keepalive() {
   fi
   ka_write "$now" "$( (( now < pause )) && echo pausiert || echo an )" "$rows" "$net" "$hbres" "$restarted"
   # Protokoll kurz halten
-  if [[ -f "$STATE_DIR/keepalive.log" ]] && (( $(wc -l < "$STATE_DIR/keepalive.log") > 600 )); then
-    tail -400 "$STATE_DIR/keepalive.log" > "$STATE_DIR/keepalive.log.tmp" && mv -f "$STATE_DIR/keepalive.log.tmp" "$STATE_DIR/keepalive.log"
+  if [[ -f "$STATE_DIR/keepalive.log" ]] && (( $(as_svc cat "$STATE_DIR/keepalive.log" 2>/dev/null | wc -l) > 600 )); then
+    as_svc bash -c 'tail -400 "$1" > "$1.tmp" && mv -f "$1.tmp" "$1"' _ "$STATE_DIR/keepalive.log" 2>/dev/null
   fi
-  chmod 644 "$STATE_DIR/keepalive.log" "$STATE_DIR/keepalive.json" 2>/dev/null; chmod 600 "$st" 2>/dev/null
-  id "$SVC_USER" &>/dev/null && chown "$SVC_USER:$SVC_USER" "$STATE_DIR/keepalive.log" "$STATE_DIR/keepalive.json" "$st" 2>/dev/null
+  as_svc chmod 644 "$STATE_DIR/keepalive.log" "$STATE_DIR/keepalive.json" 2>/dev/null; chmod 600 "$st" 2>/dev/null
   return 0
 }
 ka_write() {   # ka_write zeit modus zeilen [netz heartbeat neustarts]
-  local ds; ds=$(ka_json "$STATE_DIR/keepalive.state" net_down_since)
+  local ds; ds=$(ka_json "$KA_ST" net_down_since)
   printf '{"time": %s, "mode": "%s", "net": %s, "net_down_since": %s, "heartbeat": "%s", "restarted": %s, "net_hosts": "%s", "fails_needed": %s, "max_hour": %s, "checks": [%s]}\n' \
-    "$1" "$2" "${4:-1}" "${ds:-0}" "${5:-}" "${6:-0}" "$N8_KA_NET_HOSTS" "$N8_KA_FAILS" "$N8_KA_MAX_HOUR" "$3" > "$STATE_DIR/keepalive.json"
+    "$1" "$2" "${4:-1}" "${ds:-0}" "${5:-}" "${6:-0}" "$N8_KA_NET_HOSTS" "$N8_KA_FAILS" "$N8_KA_MAX_HOUR" "$3" | svc_put "$STATE_DIR/keepalive.json"
 }
 
 # ---------------------------------------------------------------- Aufruf

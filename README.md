@@ -40,6 +40,7 @@ Alles läuft in **einem** Python-Dienst mit Live-Dashboard und Adminportal – i
 | 💾 **Backup** | Alles als vollständig verschlüsselte Datei zum Download (AES-256-GCM). **Der Schlüssel ist das Superadmin-Passwort – im Passwortsafe aufbewahren!** Wiederherstellen im Webinterface, per CLI oder direkt im Installer. |
 | ♻️ **Neuanfang** | Zurücksetzen im Webinterface (Verlauf / Einstellungen / alles) und `uninstall.sh` mit „Daten behalten“ oder „komplett entfernen“, inkl. Wiedereinschalten der alten Dienste |
 | 📊 **Dashboard** | On-Air-Anzeige mit Pegel und Zeit, Netzkarten mit RX/TX – **LEDs: 🔴 Rot = Senden, 🟣 Magenta = Empfangen, 🟢 Grün = Dienst ok** –, Last Heard, FRN-Raumliste, Ereignisse, Statistik (Heute … 90 Tage) |
+| 🛡️ **Verschlüsselung** | **Datenbank mit SQLCipher verschlüsselt** (N8 DB-Crypt, AES-256) – bei Neuinstallation Standard, sonst per Assistent mit einem Salz, das nur du kennst; Übersicht, wie jede Verbindung zu den anderen N8-Systemen geschützt ist; FRN Master & Backup nur noch über HTTPS – [mehr](docs/VERSCHLUESSELUNG.md) |
 | ⚖️ **Impressum & Datenschutz** | `/impressum` und `/datenschutz`, in jeder Fußzeile verlinkt; im Adminpanel unter 🎨 Darstellung pflegbar (Vorlage oder eigener Text), Hinweisbalken solange nicht bestätigt – [Anleitung](docs/IMPRESSUM-DATENSCHUTZ.md) |
 | ⚙️ **Adminportal** | Baum-Menü und Bereich *System* wie in allen N8-Systemen, alle Einstellungen in SQLite, **👥 Benutzer & 🔑 Sitzungen** wie in HBlink4 (Rollen, gesperrt, letzte Anmeldung, Sitzungen beenden; **eigenes Passwort ändern – auch als Superadmin** über 🔑 im Benutzermenü), **🌐 Netz, Ports & Domains** (alle Ports, Let's-Encrypt-Domains) an einer Stelle, Bridge-/Dienst-Neustart, ID-Datenbank-Update, Export/Import |
 | 🔊 **Sprachansage & Sprechername** | Optional: Computerstimme sagt das Rufzeichen am Anfang des Durchgangs an (espeak-ng, Buchstaben oder NATO, je Zielnetz). Sprechername als FRN-Textnachricht – öffentlich oder **privat nur an ausgewählte Stationen** |
@@ -115,6 +116,7 @@ Senden in die Netze:
 
 | Hinweise: Update & Standard-Login | Mobil |
 |---|---|
+| ![Verschlüsselung](docs/screenshots/admin-verschluesselung.png) | ![Assistent](docs/screenshots/admin-verschluesselung-salz.png) |
 | ![Banner](docs/screenshots/banner-update-passwort.png) | <img src="docs/screenshots/mobil.png" width="300"> |
 
 ## Dokumentation
@@ -128,6 +130,7 @@ Senden in die Netze:
 * [Technik & Protokolle](docs/TECHNIK.md)
 * [Betrieb: Watchdogs, Keep-Alive, Abstürze, Updates, sudo & Berechtigungen](docs/BETRIEB.md)
 * [Sicherheit, neun Sprachen & N8 Kit (gemeinsam mit HBlink4, adn-frn-server, N8-HotSpot)](docs/SICHERHEIT.md)
+* [🛡️ Verschlüsselung: Datenbank (N8 DB-Crypt) und Verbindungen zu den N8-Systemen](docs/VERSCHLUESSELUNG.md)
 * [Backup & Wiederherstellung](docs/BACKUP.md)
 * [Deinstallation & von vorn beginnen](docs/DEINSTALLATION.md)
 * [⚖️ Impressum & Datenschutz: Angaben des Betreibers, Datenschutzerklärung](docs/IMPRESSUM-DATENSCHUTZ.md)
@@ -141,7 +144,7 @@ Senden in die Netze:
 python3 tests/sim_e2e.py
 ```
 
-Startet einen simulierten FRN-Server, einen simulierten HBlink-Master, einen simulierten Zello-Server und einen simulierten AMBE3000 und prüft alle Richtungen, Talker Alias, Textnachrichten, Start/Stop-Erkennung und den Schleifenschutz (aktuell 56/56 Prüfungen: FRN-Passwortanforderung, private FRN-Textnachricht, Sprachansage, alle Richtungen, zwei Durchsagen direkt hintereinander, Mithören, ID-Listen, Avatare, Verbindungsabbrüche mit Watchdog, Updateprüfung, verschlüsseltes Backup, Zurücksetzen und Wiederherstellen). `tests/test_vocoder.py` prüft den N8schicht-Vocoder (Ton, Bitfehler, Regler, Absturz/Neustart), `tools/vocoder_test.py` misst Eingang gegen Ausgang mit WAV-Dateien. `tests/test_fec.py` vergleicht die DMR-FEC bitgenau mit dmr_utils3. `tests/test_agc.py` prüft AGC, Limiter, Torschwelle und Klangfilter. `tests/demo_server.py` startet dieselbe Simulation mit echtem Dashboard (Login `demo` / `demo12345`).
+Startet einen simulierten FRN-Server, einen simulierten HBlink-Master, einen simulierten Zello-Server und einen simulierten AMBE3000 und prüft alle Richtungen, Talker Alias, Textnachrichten, Start/Stop-Erkennung und den Schleifenschutz (aktuell 56/56 Prüfungen: FRN-Passwortanforderung, private FRN-Textnachricht, Sprachansage, alle Richtungen, zwei Durchsagen direkt hintereinander, Mithören, ID-Listen, Avatare, Verbindungsabbrüche mit Watchdog, Updateprüfung, verschlüsseltes Backup, Zurücksetzen und Wiederherstellen). `tests/test_vocoder.py` prüft den N8schicht-Vocoder (Ton, Bitfehler, Regler, Absturz/Neustart), `tools/vocoder_test.py` misst Eingang gegen Ausgang mit WAV-Dateien. `tests/test_fec.py` vergleicht die DMR-FEC bitgenau mit dmr_utils3. `tests/test_agc.py` prüft AGC, Limiter, Torschwelle und Klangfilter. `tests/test_dbcrypt.py` prüft die Datenbank-Verschlüsselung (Assistent, Start, Konsole, Backup/Wiederherstellung, Übersicht der Verbindungen, FRN Master & Backup nur über HTTPS). `tests/demo_server.py` startet dieselbe Simulation mit echtem Dashboard (Login `demo` / `demo12345`).
 
 ## Lizenz & Danksagung
 

@@ -19,8 +19,21 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from .. import __version__
 from .. import backup as bk
-from .. import n8feed
+from .. import n8_dbcrypt, n8feed
 from ..db import DEFAULT_USER, DEFAULTS, Database
+
+# Meldungen von n8_dbcrypt (in allen N8-Systemen gleich, englisch) -> deutsch für das Adminportal
+_DBC_DE = [
+    ("An own salt needs at least", "Ein eigenes Salz braucht mindestens 20 Zeichen – oder lass den Assistenten eines erzeugen."),
+    ("This salt is too simple", "Dieses Salz ist zu einfach – bitte mehr verschiedene Zeichen verwenden."),
+    ("SQLCipher (python package sqlcipher3) is missing", "SQLCipher (Python-Paket sqlcipher3) fehlt – erst „SQLCipher jetzt installieren“ "
+                                                         "oder unter Berechtigungen & sudo „Korrigieren“."),
+    ("The database is already encrypted with this salt", "Die Datenbank ist bereits mit diesem Salz verschlüsselt."),
+]
+
+
+def _dbc_de(msg: str) -> str:
+    return next((de for en, de in _DBC_DE if msg.startswith(en)), msg)
 
 HERE = Path(__file__).parent
 COOKIE = "n8x_session"
@@ -572,8 +585,7 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
         asyncio.create_task(bridge.restart())
         return {"ok": True}
 
-    @app.post("/api/admin/service-restart")
-    async def service_restart(_: str = Depends(require_admin)) -> dict:
+    def _restart_service_soon(why: str = "Neustart aus dem Webinterface") -> None:
         async def _go() -> None:
             await asyncio.sleep(0.5)
             if await bridge.system.sudo_ok():
@@ -581,9 +593,13 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
                 if ok:
                     return
             from ..n8_crash import mark_planned
-            mark_planned(os.path.dirname(os.path.abspath(db.path)), "n8crosslink.service", "Neustart aus dem Webinterface")
+            mark_planned(os.path.dirname(os.path.abspath(db.path)), "n8crosslink.service", why)
             os._exit(3)  # Fallback: systemd startet den Dienst neu (Restart=always)
         asyncio.create_task(_go())
+
+    @app.post("/api/admin/service-restart")
+    async def service_restart(_: str = Depends(require_admin)) -> dict:
+        _restart_service_soon()
         return {"ok": True}
 
     # ---- Systemsteuerung (sudo, nur freigegebene Befehle)
@@ -945,6 +961,86 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
                                      "all": "Komplett zurückgesetzt (Standard-Login n8schicht/n8schicht)"}[scope] + f" von {user}")
         await bridge.restart()
         return {"ok": True, "relogin": scope == "all"}
+
+    # ---- 🔐 Verschlüsselung: Datenbank (N8 DB-Crypt, SQLCipher) und Übersicht der Verbindungen
+    DBC_APP = "n8crosslink"                      # gleiches Salz in allen N8-Systemen -> trotzdem eigener Schlüssel je System
+
+    def _dbc_status() -> dict:
+        data_dir = os.path.dirname(os.path.abspath(db.path))
+        st = n8_dbcrypt.status(data_dir, os.path.basename(db.path))
+        try:
+            until = float(db.meta_get("dbcrypt.banner_until") or 0)
+        except (TypeError, ValueError):
+            until = 0.0
+        st["banner"] = bool(not st["encrypted"] and not st["pending"] and time.time() >= until)
+        st["banner_until"] = until
+        st["db_size"] = sum(os.path.getsize(os.path.join(data_dir, f)) for f in os.listdir(data_dir)
+                            if f.startswith(os.path.basename(db.path)) and os.path.isfile(os.path.join(data_dir, f)))
+        st["key_path"] = st["key_path"].replace(data_dir, "data") if st.get("key_path") else ""
+        st["recover"] = n8_dbcrypt.RECOVER
+        return st
+
+    @app.get("/api/admin/dbcrypt")
+    async def dbcrypt_status(_: str = Depends(require_admin)) -> dict:
+        return await asyncio.to_thread(_dbc_status)
+
+    @app.get("/api/admin/crypto")
+    async def crypto_overview(_: str = Depends(require_admin)) -> dict:
+        """Alles auf einen Blick: Datenbank + jede Verbindung mit ihrem Schutz."""
+        from . import cryptostat
+        sites: list = []
+        try:
+            st = await bridge.system.certs("status", *_nginx_ports(), timeout=30)
+            sites = [x["domain"] for x in st.get("sites") or [] if x.get("enabled") and not x.get("legacy")]
+        except Exception:  # noqa: BLE001 – ohne sudo/nginx einfach ohne Domains
+            pass
+        ls = legal.sync_state()
+        push = (getattr(app.state, "feed_pusher", None).target or {}).get("url", "") if getattr(app.state, "feed_pusher", None) else ""
+        rows = cryptostat.links(db.load_config(), push_url=push, legal_url=str(ls.get("url") or _n8legal.DEFAULT_SOURCE),
+                                sites=sites)
+        return {"db": await asyncio.to_thread(_dbc_status), "links": rows}
+
+    @app.post("/api/admin/dbcrypt/salt")
+    async def dbcrypt_salt(request: Request) -> dict:
+        u = require_admin(request)
+        if db.user_role(u) != "superadmin":
+            raise HTTPException(403, "Nur für Superadmins")
+        return {"salt": n8_dbcrypt.new_salt()}           # einmal im Assistenten gezeigt, nirgends gespeichert
+
+    @app.post("/api/admin/dbcrypt/check")
+    async def dbcrypt_check(request: Request, data: dict = Body(...)) -> dict:
+        u = require_admin(request)
+        if db.user_role(u) != "superadmin":
+            raise HTTPException(403, "Nur für Superadmins")
+        try:
+            salt = n8_dbcrypt.check_salt(str(data.get("salt") or ""))
+        except n8_dbcrypt.CryptError as e:
+            raise HTTPException(400, _dbc_de(str(e))) from None
+        key = await asyncio.to_thread(n8_dbcrypt.derive, salt, DBC_APP)
+        return {"ok": True, "kind": n8_dbcrypt.kind_of(salt), "salt": salt, "fingerprint": n8_dbcrypt.fingerprint(key)}
+
+    @app.post("/api/admin/dbcrypt/start")
+    async def dbcrypt_start(request: Request, data: dict = Body(...)) -> dict:
+        """Letzter Schritt des Assistenten: Salz noch einmal getippt + Superadmin-Passwort – dann startet der Dienst neu und
+        verschlüsselt die Datenbank, bevor er sie öffnet."""
+        u = require_superadmin(request, str(data.get("password", "")))
+        salt, again = str(data.get("salt") or ""), str(data.get("confirm") or "")
+        if n8_dbcrypt.normalize(salt) != n8_dbcrypt.normalize(again):
+            raise HTTPException(400, "Das noch einmal getippte Salz passt nicht – bitte mit der Notiz vergleichen.")
+        data_dir = os.path.dirname(os.path.abspath(db.path))
+        try:
+            job = await asyncio.to_thread(n8_dbcrypt.prepare, data_dir, salt, DBC_APP, u)
+        except n8_dbcrypt.CryptError as e:
+            raise HTTPException(400, _dbc_de(str(e))) from None
+        bridge.router.event("info", f"🔐 Datenbank {'verschlüsseln' if job['mode'] == 'encrypt' else 'neuer Schlüssel'} gestartet von {u} "
+                                    f"(Fingerabdruck {job['fingerprint']}) – Dienst startet neu")
+        _restart_service_soon("Datenbank verschlüsseln")
+        return {"ok": True, **job}
+
+    @app.post("/api/admin/dbcrypt/later")
+    async def dbcrypt_later(user: str = Depends(require_admin)) -> dict:
+        db.meta_set("dbcrypt.banner_until", str(time.time() + 7 * 86400))
+        return {"ok": True}
 
     # ---- FRN: öffentliches Fehlerprotokoll von freeradionetwork.de (Grund für abgelehnte Anmeldungen)
     @app.get("/api/admin/frn/rooms")

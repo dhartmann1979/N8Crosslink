@@ -70,6 +70,10 @@ Solange der Standard-Login `n8schicht / n8schicht` gilt, sind alle Admin-Änderu
 
 
 
+### 🆘 Notzugang vom Portal
+
+Ein Admin-Zugang für den Notfall, festgelegt im N8-Portal und verschlüsselt mit dem Portal-Feed verteilt (nur der Hash): siehe [Notzugang](NOTZUGANG.md).
+
 ### Schutz vor Flooding und Brute-Force (N8 Guard)
 
 Seit dem Sicherheits-Update im November 2026 läuft in allen N8-Systemen derselbe Wächter **N8 Guard** vor dem Dashboard:

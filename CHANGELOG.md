@@ -2,6 +2,32 @@
 
 Alle Änderungen an N8 Crosslink. Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.35.0] – 2026-12-02
+
+### 🆘 Notzugang vom Portal
+
+**Was neu ist**
+- N8 Crosslink nimmt den **Notzugang des N8-Portals** an: einen Admin-Zugang für den Notfall, wenn die eigenen Konten kaputt, vergessen
+  oder gesperrt sind. Festgelegt wird er im Portal (adn-frn-server ab 2.71: 🔐 Admin → 👥 Benutzer & Zugang → 🆘 Notzugang).
+- Er kommt mit dem **Portal-Feed** – verschlüsselt und signiert mit dem Sync-Schlüssel, nur aus einer gültigen Anfrage des Portals,
+  **nur als scrypt-Hash**, nie als Passwort. Jeder Stand trägt eine Revision; nur eine neuere wird übernommen, ein alter Stand hebt
+  keinen Widerruf auf. Unvernünftige scrypt-Werte werden abgelehnt.
+- **Anmelden** im normalen Anmeldefenster: Scheitert die normale Anmeldung und passen Name und Passwort zum Notzugang, entsteht beim
+  ersten Gebrauch ein Superadmin-Konto mit seinem Namen (Anzeigename „🆘 Notzugang“, ohne nutzbares eigenes Passwort). Wo das Superadmin-Passwort verlangt wird, gilt das Passwort des Notzugangs.
+- **5 falsche Passwörter in 15 Minuten** sperren den Notzugang 15 Minuten.
+- **Widerruf im Portal** löscht das angelegte Konto samt Sitzungen, sobald der neue Stand ankommt.
+- Jede Anmeldung und jede Sperre meldet N8 Crosslink mit der nächsten Zusammenfassung (mit Push sofort) ans Portal – dort Protokoll und
+  🔔 Sicherheits-Mail an die Admins. Die Rückmeldung erscheint nie öffentlich.
+
+**Neuer Punkt im Adminbereich: 👥 Benutzer & Zugang → 🆘 Notzugang**
+- Zeigt, ob ein Notzugang da ist (Konto, wer ihn wann festgelegt hat, wann er ankam), ob er gerade gesperrt ist, und die letzten
+  Ereignisse. **„Notzugang vom Portal auf diesem System annehmen“** (Standard: an) lehnt ihn ab; ein angelegtes Konto wird dann gelöscht.
+
+**Technik**
+- Neu: `n8crosslink/web/n8_emergency.py` und `web/static/n8-emergency.js` (**N8 Notzugang 1.0**, in allen N8-Repositorys gleich); Zustand unter `n8.emergency` in der Datenbank;
+  API `GET/POST /api/admin/emergency`.
+- Tests: `tests/test_emergency.py`. Doku: [docs/NOTZUGANG.md](docs/NOTZUGANG.md).
+
 ## [1.33.0] – 2026-12-01
 
 ### 📰 News-Ticker des Portals · ⚖️ Impressum & Datenschutz vom Portal übernehmen · ⚡ Widget im Portal live per Push

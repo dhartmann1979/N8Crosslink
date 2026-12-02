@@ -97,7 +97,7 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
         u = require_admin(request)
         if db.user_role(u) != "superadmin":
             raise HTTPException(403, "Nur für Superadmins")
-        if not db.check_login(u, password):
+        if not db.check_login(u, password) and not emergency.confirm(u, password):     # 🆘 auch mit dem Notzugang
             raise HTTPException(401, "Superadmin-Passwort falsch")
         return u
 
@@ -126,6 +126,36 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
                              sync_load=lambda: json.loads(db.meta_get("n8.legal.sync") or "null"),
                              sync_save=lambda d: db.meta_set("n8.legal.sync", json.dumps(d, ensure_ascii=False)))
     app.state.legal = legal
+
+    # ------------------------------------------------------------ 🆘 N8 Notzugang 1.0 (gleich in allen N8-Systemen, n8_emergency.py)
+    # Admin-Zugang für den Notfall, festgelegt im N8-Portal und mit dem Portal-Feed verteilt (verschlüsselt und signiert mit dem
+    # Sync-Schlüssel, nur der Hash). Beim ersten Gebrauch entsteht ein Superadmin-Konto mit seinem Namen; der Widerruf löscht es.
+    from . import n8_emergency as _n8em
+
+    def _em_ensure(name: str) -> bool:
+        if db.user_role(name):
+            db.update_user(name, role="superadmin", disabled=False)
+            return False
+        import secrets as _secrets
+        db.set_user(name, _secrets.token_urlsafe(24), "superadmin")
+        db.update_user(name, display_name="🆘 Notzugang")
+        return True
+
+    emergency = _n8em.N8Emergency(lambda: json.loads(db.meta_get("n8.emergency") or "null"),
+                                  lambda d: db.meta_set("n8.emergency", json.dumps(d, ensure_ascii=False)),
+                                  system="N8 Crosslink", ensure_user=_em_ensure, drop_user=db.delete_user,
+                                  log=lambda lv, t: db.event("warn" if lv in ("warn", "error") else "info", t))
+    app.state.emergency = emergency
+
+    @app.get("/api/admin/emergency")
+    async def emergency_get(request: Request) -> dict:
+        require_admin(request)
+        return emergency.status()
+
+    @app.post("/api/admin/emergency")
+    async def emergency_set(request: Request, data: dict = Body(...)) -> dict:
+        require_admin(request)
+        return await asyncio.to_thread(emergency.set_accept, bool(data.get("accept", True)))
     # 📰 N8 Ticker: Schlagzeilen des Portals (gleiche Adresse wie die Quelle von Impressum & Datenschutz) über diesen Server
     from . import n8_ticker as _n8ticker
     ticker = _n8ticker.N8Ticker(lambda: legal.sync_state().get("url") or _n8legal.DEFAULT_SOURCE)
@@ -312,9 +342,12 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
             raise HTTPException(429, "Zu viele Fehlversuche – bitte 15 Minuten warten")
         await asyncio.sleep(0.3)  # Bremse gegen Durchprobieren
         if not db.check_login(user, pw):
-            login_guard.failed(ip, user)
-            db.event("warn", f"Anmeldung fehlgeschlagen: {user[:40]} ({ip})")
-            raise HTTPException(401, "Benutzername oder Passwort falsch")
+            em_user = await asyncio.to_thread(emergency.login, user, pw, ip)     # 🆘 Notzugang des Portals?
+            if not em_user:
+                login_guard.failed(ip, user)
+                db.event("warn", f"Anmeldung fehlgeschlagen: {user[:40]} ({ip})")
+                raise HTTPException(401, "Benutzername oder Passwort falsch")
+            user = em_user
         login_guard.ok(ip, user)
         db.event("info", f"Anmeldung: {user} ({_client_ip(request)})")
         resp = JSONResponse({"ok": True, "user": user})
@@ -404,6 +437,16 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
                                ("Airtime today", n8feed.fmt_dur(st.get("airtime", 0))), ("Stations today", st.get("stations", 0))],
                               air, lh)
 
+    _feed_summary_base = feed_summary
+
+    def feed_summary() -> dict:
+        """Zusammenfassung + 🆘 Rückmeldung zum Notzugang (das Portal nimmt sie heraus, sie wird nie öffentlich gezeigt)."""
+        s = _feed_summary_base()
+        rep = emergency.report()
+        if rep:
+            s["emergency"] = rep
+        return s
+
     def _feed_key() -> str:
         g = db.load_config().get("general") or {}
         return str(g.get("portal_feed_key") or "") if g.get("portal_feed") else ""
@@ -415,6 +458,7 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
 
     def feed_data(d: dict) -> None:
         netlinks.store(d)
+        emergency.from_feed(d)                   # 🆘 Notzugang: nur aus einer gültigen (entschlüsselten, signierten) Anfrage
         pusher.note(d)
         if pusher.target:
             pusher.start()                       # der kleine Push-Thread läuft erst, wenn ein Portal fragt

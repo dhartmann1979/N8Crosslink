@@ -657,6 +657,8 @@ const SCHEMA = {
   vocoder: { title: '🎛️ Vocoder', custom: renderVocoder },
   ids: { title: '🗂️ ID-Listen & Avatare', custom: renderIds },
   appearance: { title: '🎨 Aussehen', custom: renderAppearance },
+  emergency: { title: '🆘 Notzugang', custom: () => { const el = $('#adminBody'); el.classList.remove('card');
+    return N8Emergency.view(el, { req: legalReq, toast: (m, bad) => toast(m, bad) }); } },
   legal: { title: '⚖️ Impressum & Datenschutz', custom: () => { const el = $('#adminBody'); el.classList.remove('card');
     return N8Legal.view(el, { req: legalReq, toast: m => toast(m), onChange: checkLegal }); } },
   backup: { title: '💾 Backup & Neuanfang', custom: renderBackup },
@@ -673,7 +675,7 @@ const SCHEMA = {
   'sys-crashes': { title: '💥 Abstürze', custom: () => sysView('crashes') },
 };
 // Admin-Menü: derselbe Baum wie in allen N8-Systemen (N8 Kit) – Betrieb · Benutzer & Zugang · Darstellung · Netz & Domains · System
-const ADMIN_GROUPS = [['betrieb', ['general', 'routes', 'audio', 'frn', 'dmr', 'zello', 'vocoder', 'ids']], ['zugang', ['users', 'sessions', 'audit']], ['darstellung', ['appearance', 'legal']],
+const ADMIN_GROUPS = [['betrieb', ['general', 'routes', 'audio', 'frn', 'dmr', 'zello', 'vocoder', 'ids']], ['zugang', ['users', 'sessions', 'emergency', 'audit']], ['darstellung', ['appearance', 'legal']],
   ['netz', ['ports', 'domains']], ['system', ['system', 'sys-update', 'sys-services', 'sys-perms', 'sys-keepalive', 'sys-crashes', 'backup']]];
 const ADMIN_OLD = { update: 'sys-update' };
 // System → Update, Dienste, Berechtigungen & sudo, Keep-Alive: die N8-Kit-Ansichten, in allen N8-Systemen gleich

@@ -17,6 +17,7 @@ N8 Crosslink connects FRN, DMR and Zello into one common radio network. This gui
 7. [Own domain with HTTPS](#7-own-domain-with-https)
 8. [Update](#8-update)
 9. [Back up and start over](#9-back-up-and-start-over)
+10. [Encrypt the database](#10-encrypt-the-database)
 
 ## 1. Install
 
@@ -77,6 +78,12 @@ Under **🖥️ System → ⬆️ Update** ① you see the installed version and
 <p align="center"><img src="../img/en/backup.webp" alt="Back up and start over" width="100%"></p>
 
 Under **🖥️ System → 💾 Backup & start over** ① create an encrypted backup ② – the key is the superadmin password at the time of the backup. Statistics or all settings can also be reset here.
+
+## 10. Encrypt the database
+
+<p align="center"><img src="../img/en/dbcrypt.webp" alt="Encrypt the database" width="100%"></p>
+
+Under **🖥️ System → 🛡️ Encryption** ① a superadmin starts the assistant ②: generate a salt (or use your own phrase), write it down, type it again, confirm with the superadmin password. The service restarts and encrypts the database with SQLCipher (AES-256). **The salt is stored nowhere** – keep it safe. Below you see how each connection to the other N8 systems is protected. On a new installation the installer asks right away.
 
 ---
 

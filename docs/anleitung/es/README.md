@@ -17,6 +17,7 @@ N8 Crosslink une FRN, DMR y Zello en una red de radio común. Esta guía le acom
 7. [Dominio propio con HTTPS](#7-dominio-propio-con-https)
 8. [Actualizar](#8-actualizar)
 9. [Copia de seguridad y empezar de nuevo](#9-copia-de-seguridad-y-empezar-de-nuevo)
+10. [Cifrar la base de datos](#10-cifrar-la-base-de-datos)
 
 ## 1. Instalar
 
@@ -77,6 +78,12 @@ En **🖥️ Sistema → ⬆️ Actualización** ① ve la versión instalada y 
 <p align="center"><img src="../img/es/backup.webp" alt="Copia de seguridad y empezar de nuevo" width="100%"></p>
 
 En **🖥️ Sistema → 💾 Copia de seguridad y empezar de nuevo** ① cree una copia cifrada ② – la clave es la contraseña del superadmin en el momento de la copia. Aquí también se pueden restablecer las estadísticas o todos los ajustes.
+
+## 10. Cifrar la base de datos
+
+<p align="center"><img src="../img/en/dbcrypt.webp" alt="Cifrar la base de datos" width="100%"></p>
+
+En **🖥️ Sistema → 🛡️ Cifrado** ① un superadmin inicia el asistente ②: generar una sal (o una frase propia), anotarla, volver a escribirla, confirmar con la contraseña del superadmin. El servicio se reinicia y cifra la base de datos con SQLCipher (AES-256). **La sal no se guarda en ningún sitio** – guárdala en un lugar seguro. Debajo ves cómo está protegida cada conexión con los demás sistemas N8. En una instalación nueva, el instalador lo pregunta directamente.
 
 ---
 

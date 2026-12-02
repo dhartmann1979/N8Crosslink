@@ -232,7 +232,16 @@ def main() -> None:
 
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
                         format="%(asctime)s %(levelname)-7s %(name)-8s %(message)s", stream=sys.stdout)
+    # 🔐 N8 DB-Crypt: der Assistent im Adminbereich hat einen Auftrag hinterlegt – vor dem Öffnen verschlüsseln (bzw. neuer Schlüssel)
+    from . import n8_dbcrypt
+    dbc = n8_dbcrypt.apply_pending(os.path.dirname(os.path.abspath(args.db)), os.path.basename(args.db))
+    if dbc:
+        log.warning("Datenbank-Verschlüsselung: %s", "ok – Fingerabdruck " + str(dbc.get("fingerprint")) if dbc.get("ok") else dbc.get("error"))
     db = Database(args.db)
+    if dbc:
+        db.event("info" if dbc.get("ok") else "warn",
+                 f"🔐 Datenbank {'verschlüsselt' if dbc.get('mode') == 'encrypt' else 'mit neuem Schlüssel'} (Fingerabdruck {dbc.get('fingerprint')}, {dbc.get('actor')})"
+                 if dbc.get("ok") else f"🔐 Verschlüsselung der Datenbank fehlgeschlagen: {dbc.get('error')} – Datenbank unverändert")
     if db.migrate_vocoder():
         log.info("Vocoder auf den N8schicht-Vocoder umgestellt")
     cfg = db.load_config()

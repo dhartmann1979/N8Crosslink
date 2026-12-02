@@ -1,4 +1,9 @@
-"""SQLite-Speicher: Einstellungen, Benutzer, Last Heard, Ereignisse, DMR-ID-Datenbank."""
+"""SQLite-Speicher: Einstellungen, Benutzer, Last Heard, Ereignisse, DMR-ID-Datenbank.
+
+🔐 N8 DB-Crypt (1.34.0, ``n8_dbcrypt.py``): liegt neben der Datenbank eine Schlüsseldatei (``data/.dbkey``), ist die Datei eine
+SQLCipher-Datenbank (AES-256, HMAC-SHA512 je Seite) – eine Kopie ist ohne den Schlüssel nicht lesbar. Ohne Schlüsseldatei bleibt
+es die normale SQLite-Datei. Der Schlüssel wird aus einem Salz abgeleitet, das nur der Betreiber kennt (Assistent im Adminbereich).
+"""
 from __future__ import annotations
 
 import copy
@@ -10,6 +15,11 @@ import secrets
 import sqlite3
 import threading
 import time
+
+from . import n8_dbcrypt
+
+n8_dbcrypt.RECOVER = "sudo /opt/n8crosslink/install.sh --db-key-recover"
+_AUTO = object()
 
 DEFAULTS: dict = {
     "https": {"email": "", "staging": False, "http_port": 80, "https_port": 443},   # Domains & HTTPS (Let's Encrypt) – Werte des letzten Antrags
@@ -162,12 +172,17 @@ def verify_password(pw: str, stored: str) -> bool:
 
 
 class Database:
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, key=_AUTO) -> None:
+        """``key``: 64 Hex-Zeichen des SQLCipher-Schlüssels, ``None`` = unverschlüsselt; ohne Angabe aus ``data/.dbkey``."""
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         self.path = path
         self.lock = threading.RLock()
-        self.conn = sqlite3.connect(path, check_same_thread=False)
-        self.conn.row_factory = sqlite3.Row
+        if key is _AUTO:
+            key = n8_dbcrypt.load_key(self.data_dir)
+        self.key = key
+        self.conn, self.sql = n8_dbcrypt.connect(path, key, check_same_thread=False)
+        self.encrypted = self.sql is not sqlite3
+        self.conn.row_factory = self.sql.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript("""
         CREATE TABLE IF NOT EXISTS settings (section TEXT, key TEXT, value TEXT, PRIMARY KEY(section, key));
@@ -193,6 +208,10 @@ class Database:
         if not self.has_users():
             # Standard-Login beim ersten Start – im Adminportal ändern!
             self.set_user(DEFAULT_USER, DEFAULT_PASSWORD, "superadmin")
+
+    @property
+    def data_dir(self) -> str:
+        return os.path.dirname(os.path.abspath(self.path))
 
     # ------------------------------------------------------------ Einstellungen
     def load_config(self) -> dict:
@@ -615,7 +634,7 @@ class Database:
     def avatar_put(self, key: str, has: bool, mime: str | None, data: bytes | None, url: str) -> None:
         with self.lock:
             self.conn.execute("INSERT OR REPLACE INTO avatars VALUES (?,?,?,?,?,?)",
-                              (key, 1 if has else 0, mime, sqlite3.Binary(data) if data else None, url, time.time()))
+                              (key, 1 if has else 0, mime, bytes(data) if data else None, url, time.time()))
             self.conn.commit()
 
     def avatar_delete(self, key: str) -> None:

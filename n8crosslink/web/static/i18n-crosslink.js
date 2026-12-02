@@ -250,3 +250,24 @@ N8Kit.i18n.add({
         [/^zu (\S+) \(HBlink4\/FreeDMR, Standard (\d+)\)$/, "to $1 (HBlink4/FreeDMR, default $2)"],
     ]
 });
+
+/* 1.34.0: 🛡️ Verschlüsselung (Datenbank + Verbindungen) */
+N8Kit.i18n.add({
+    base: 'de',
+    en: {
+        'Verschlüsselung': 'Encryption', 'Datenbank-Verschlüsselung': 'Database encryption', 'Verschlüsselt': 'Encrypted', 'Nicht verschlüsselt': 'Not encrypted',
+        'Salz und Schlüssel': 'Salt and key', 'Assistent starten': 'Start the assistant', 'Später (7 Tage)': 'Later (7 days)', 'Bibliothek': 'Library',
+        'Fingerabdruck': 'Fingerprint', 'Fingerabdruck des Schlüssels': 'Fingerprint of the key', 'Seit': 'Since', 'Salz': 'Salt', 'Schlüsseldatei': 'Key file',
+        'Datenbank': 'Database', 'eigene Phrase': 'own phrase', 'erzeugt': 'generated', 'Neues Salz (neuer Schlüssel)': 'New salt (new key)',
+        'SQLCipher jetzt installieren': 'Install SQLCipher now', 'Verbindung': 'Connection', 'Gegenstelle': 'Peer', 'Schutz': 'Protection', 'Zustand': 'State',
+        'verschlüsselt': 'encrypted', 'unverschlüsselt': 'unencrypted', 'Protokoll ohne Verschlüsselung': 'protocol without encryption', 'nicht in Gebrauch': 'not in use', 'nur auf diesem Rechner': 'only on this machine',
+        'Was passiert': 'What happens', 'Aufschreiben': 'Write it down', 'Noch einmal tippen': 'Type it again', 'Verschlüsseln': 'Encrypt',
+        'Datenbank verschlüsseln': 'Encrypt the database', 'Jetzt verschlüsseln': 'Encrypt now', 'Weiter ▶': 'Next ▶', '◀ Zurück': '◀ Back', 'Abbrechen': 'Cancel',
+        'Salz erzeugen': 'Generate a salt', 'Eigene Phrase': 'Own phrase', 'empfohlen': 'recommended', 'Ein anderes': 'Another one', 'Als Textdatei sichern': 'Save as text file',
+        'Dein Salz': 'Your salt', 'Ich habe das Salz aufgeschrieben und bewahre es sicher auf': 'I have written down the salt and keep it safe',
+        'Dein Superadmin-Passwort zur Bestätigung': 'Your superadmin password to confirm', 'Datenbank wird verschlüsselt': 'Encrypting the database',
+        'Der Dienst startet neu': 'The service restarts', 'Datenbank verschlüsseln und prüfen': 'Encrypting and checking the database',
+        'Weboberfläche antwortet wieder': 'The web interface answers again', 'Die Datenbank ist noch nicht verschlüsselt': 'The database is not encrypted yet',
+        'Verbindungen zu anderen N8-Systemen und Netzen': 'Connections to other N8 systems and networks', 'alles verschlüsselt, was geht': 'everything encrypted that can be',
+    },
+});

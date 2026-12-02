@@ -17,6 +17,7 @@ N8 Crosslink förbinder FRN, DMR och Zello till ett gemensamt radionät. Denna g
 7. [Egen domän med HTTPS](#7-egen-domän-med-https)
 8. [Uppdatera](#8-uppdatera)
 9. [Säkerhetskopiera och börja om](#9-säkerhetskopiera-och-börja-om)
+10. [Kryptera databasen](#10-kryptera-databasen)
 
 ## 1. Installera
 
@@ -77,6 +78,12 @@ Under **🖥️ System → ⬆️ Uppdatering** ① ser du den installerade vers
 <p align="center"><img src="../img/sv/backup.webp" alt="Säkerhetskopiera och börja om" width="100%"></p>
 
 Under **🖥️ System → 💾 Säkerhetskopiera och börja om** ① skapar du en krypterad säkerhetskopia ② – nyckeln är superadmin-lösenordet vid tidpunkten för säkerhetskopian. Här kan även statistik eller alla inställningar återställas.
+
+## 10. Kryptera databasen
+
+<p align="center"><img src="../img/en/dbcrypt.webp" alt="Kryptera databasen" width="100%"></p>
+
+Under **🖥️ System → 🛡️ Kryptering** ① startar en superadmin guiden ②: skapa ett salt (eller en egen fras), skriv ner det, skriv det igen, bekräfta med superadmin-lösenordet. Tjänsten startar om och krypterar databasen med SQLCipher (AES-256). **Saltet sparas ingenstans** – förvara det säkert. Nedanför ser du hur varje anslutning till de andra N8-systemen är skyddad. Vid en ny installation frågar installationsprogrammet direkt.
 
 ---
 

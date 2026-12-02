@@ -2,6 +2,71 @@
 
 Alle Änderungen an N8 Crosslink. Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.34.0] – 2026-12-02
+
+### 🛡️ Verschlüsselte Kommunikation zwischen den N8-Systemen · 🔐 Datenbank verschlüsselt (N8 DB-Crypt, SQLCipher)
+
+**🔐 Datenbank-Verschlüsselung (N8 DB-Crypt – derselbe Baustein wie im ADN-FRN-Server)**
+- Die SQLite-Datenbank (Zugangsdaten für FRN, DMR und Zello, Zello-Private-Key, Sync-Schlüssel fürs Portal, Benutzer, Last Heard) lässt
+  sich mit **SQLCipher verschlüsseln** (AES-256, HMAC-SHA512 je Seite, auch das WAL). Eine Kopie der Datei ist ohne den Schlüssel nicht lesbar.
+- Der Schlüssel entsteht aus einem **Salz, das nur du kennst** (`scrypt`, N=2^15), und liegt als `data/.dbkey` (600) neben der Datenbank,
+  damit der Dienst von selbst startet. **Das Salz wird nirgends gespeichert.** Gleiches Salz in allen N8-Systemen ist erlaubt – jedes
+  leitet daraus seinen eigenen Schlüssel ab.
+- **Neue Installationen sind standardmäßig verschlüsselt:** `install.sh` installiert SQLCipher (fertiges Paket, auf armhf gebaut) und
+  fragt in Schritt 3 nach dem Salz – erzeugt (40 Zeichen, ohne 0/O und 1/I) oder eigene Phrase, zur Kontrolle abtippen.
+  Ohne Terminal landet das Salz nur für root lesbar in `/root/n8crosslink-salz.txt`. `N8X_DB_ENCRYPT=0` schaltet es ab.
+- **Bestehende Installationen:** Hinweisbalken für Admins (7 Tage ausblendbar) und **🧭 Assistent** unter Admin → 🖥️ System →
+  **🛡️ Verschlüsselung** in 5 Schritten (Was passiert · Salz · Aufschreiben · Noch einmal tippen · Verschlüsseln), nur für Superadmins,
+  mit Superadmin-Passwort bestätigt. Der Dienst startet neu und verschlüsselt **vor dem Öffnen** (Export, Prüfung jeder Tabelle, Tausch,
+  Klartext überschrieben). Geht etwas schief, bleibt alles, wie es war. **🔁 Neues Salz** wechselt den Schlüssel (Rekey).
+- **🔧 SQLCipher jetzt installieren** im Assistenten (= „Korrigieren“ unter Berechtigungen & sudo).
+- Konsole: `install.sh --db-encrypt`, `install.sh --db-key-recover` (Schlüsseldatei aus dem Salz neu), `cli db-status|db-salt|db-encrypt|db-key-recover`,
+  neu `cli get ABSCHNITT SCHLÜSSEL`. `--diagnose` zeigt den Zustand, `--check-perms` prüft `.dbkey` (600) und SQLCipher.
+- **Backups** bleiben auf jedem Rechner einspielbar: die Datenbank liegt darin als normale SQLite-Datei (das Backup ist ja als Ganzes
+  AES-256-GCM-verschlüsselt); beim Einspielen wird sie mit dem Schlüssel **dieses** Rechners verschlüsselt.
+- Installer, Keep-Alive (`n8-admin.conf`) und Rechteprüfung lesen die Datenbank jetzt über das Programm statt mit `sqlite3` – das geht auch verschlüsselt.
+
+| | Vorher | Nachher |
+|---|---|---|
+| Kopie von `crosslink.db` | FRN-/DMR-/Zello-Passwörter, Zello-Key und Sync-Schlüssel lesbar | ohne Schlüssel *„file is not a database“* |
+| Neue Installation | unverschlüsselte Datenbank | verschlüsselt ab dem ersten Start (abschaltbar) |
+| Backup einer verschlüsselten Datenbank | – | auf jedem Rechner einspielbar, dort neu verschlüsselt |
+
+**🔗 Übersicht: Verbindungen und ihr Schutz**
+- Unter 🛡️ Verschlüsselung steht jede Verbindung des Crosslinks mit Gegenstelle, Schutz und Zustand: Webinterface (HTTPS? Web-Port nur
+  lokal?), Live-Daten fürs N8-Portal (HTTPS + Ende-zu-Ende mit dem Sync-Schlüssel), Impressum/Ticker vom Portal (HTTPS), FRN Master &
+  Backup (HTTPS), Zello (wss), Updates und ID-Listen (HTTPS), dazu FRN, DMR/HBP und AMBEserver als 📜 „Protokoll ohne Verschlüsselung“.
+  Offene Punkte stehen in Gelb mit dem Weg zur Abhilfe.
+
+**📻 FRN Master & Backup nur noch über HTTPS**
+- Die Erkennung von Master & Backup fragt das Dashboard des FRN-Servers jetzt **nur noch über HTTPS mit geprüftem Zertifikat**.
+  Unverschlüsseltes `http://` gibt es nur noch für Server im eigenen Netz (private Adressen, localhost). Die Antwort entscheidet, wohin
+  sich der Crosslink mit dem FRN-Konto anmeldet – unterwegs kann so niemand einen falschen „Master“ unterschieben. Gilt auch für die
+  Raumliste aus dem Dashboard.
+
+| | Vorher | Nachher |
+|---|---|---|
+| Master & Backup von `frn.example.org` | erst https, bei Fehler **http** | nur https (Zertifikat geprüft) |
+| Master & Backup von `192.168.1.20` | https, dann http | https, dann http (eigenes Netz) |
+
+**🌐 Installer: Webinterface nur noch über HTTPS**
+- Hat der Installer die Domain mit Let's Encrypt eingerichtet, bietet er gleich an, den Web-Port nur noch lokal lauschen zu lassen –
+  von außen geht es dann nur noch verschlüsselt über `https://`.
+
+**🧩 Was die anderen N8-Systeme brauchen**
+- Für Crosslink nichts: Portal-Feed (N8PF1) und N8 Legal waren schon Ende-zu-Ende bzw. über HTTPS verschlüsselt.
+- `n8_dbcrypt.py` ist der Baustein aus dem ADN-FRN-Server, ergänzt um `RECOVER` (der Konsolenbefehl in den Meldungen je System) – das kann
+  der ADN-FRN-Server übernehmen. In **HBlink4-FreeRadioID** fehlt N8 DB-Crypt noch.
+- FRN und DMR/HBP selbst verschlüsseln geht nur mit einem Tunnel bis zum Server (z. B. WireGuard) – die Protokolle bleiben unverändert,
+  damit jeder FRN- und DMR-Server weiter funktioniert.
+
+**🧪 Tests & Doku**
+- Neu `tests/test_dbcrypt.py` (7 Tests: bestehende und neue Datenbank verschlüsseln, ohne Schlüssel klare Meldung, kein Klartext in
+  Datei und WAL, Backup/Wiederherstellung in alle Richtungen, `cli get`, Konsole und Wiederherstellung des Schlüssels, Assistent im
+  Webinterface mit Rechten, Übersicht der Verbindungen, FRN Master & Backup nur über HTTPS). `tests/sim_e2e.py` weiter 56/56.
+- Neue Seite [docs/VERSCHLUESSELUNG.md](docs/VERSCHLUESSELUNG.md) mit Screenshots; ergänzt: INSTALLATION, BACKUP, SICHERHEIT,
+  KONFIGURATION, FEHLERSUCHE, README und die Anleitung in 9 Sprachen (Kapitel 10). Screenshots mit `tests/screenshots_crypto.py`.
+
 ## [1.33.0] – 2026-12-01
 
 ### 📰 News-Ticker des Portals · ⚖️ Impressum & Datenschutz vom Portal übernehmen · ⚡ Widget im Portal live per Push

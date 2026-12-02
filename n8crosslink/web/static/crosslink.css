@@ -542,3 +542,40 @@ tr.perm-ok td:last-child { color: var(--text-dim); }
 .room-pick .btn { padding: 0 14px; flex: none; }
 .room-note.ok { color: #6ee7a0; }
 .room-note.warn { color: #fbbf24; }
+
+/* 🛡️ Verschlüsselung (1.34.0): Datenbank-Verschlüsselung (N8 DB-Crypt) + Verbindungen */
+.dbc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dbc-grid > .card { padding: 6px 14px 12px; }
+.dbc-sub { color: var(--text-dim); font-size: 13px; padding: 0 4px; line-height: 1.5; }
+.dbc-sub .spinner, .dbc-steps .spinner { width: 14px; height: 14px; border-width: 2px; display: inline-block; vertical-align: -2px; }
+.dbc-state { display: flex; gap: 12px; align-items: center; padding: 10px 12px; margin: 6px 0; border-radius: var(--radius-md); border: 1px solid var(--glass-border); }
+.dbc-state.ok { background: rgba(48,209,88,.10); border-color: rgba(48,209,88,.4); }
+.dbc-state.warn { background: rgba(255,214,10,.08); border-color: rgba(255,214,10,.4); }
+.dbc-state .dbc-ico { font-size: 28px; }
+.dbc-state .dim, .dbc-links .dim, .dbc-opt .dim { color: var(--text-dim); font-size: 12px; margin-top: 2px; }
+.dbc-list { margin: 6px 0; padding-left: 22px; font-size: 13px; line-height: 1.55; }
+.dbc-list li { margin: 3px 0; }
+.dbc-links td { vertical-align: top; }
+.dbc-links tr.st-warn td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
+.dbc-links tr.st-ok td:first-child { box-shadow: inset 3px 0 0 var(--green); }
+.dbc-fix { color: var(--amber); font-size: 12px; margin-top: 3px; }
+.dbc-wiz { padding: 6px 16px 14px; }
+.dbc-steps { display: flex; gap: 6px; flex-wrap: wrap; list-style: none; padding: 0; margin: 8px 0 14px; }
+.dbc-steps li { display: flex; align-items: center; gap: 6px; padding: 5px 12px 5px 6px; border-radius: 999px; font-size: 12.5px; color: var(--text-dim);
+  border: 1px solid var(--glass-border); }
+.dbc-steps li .n { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; align-items: center; justify-content: center; font-weight: 750;
+  background: rgba(255,255,255,.08); font-size: 11.5px; }
+.dbc-steps li.cur { color: var(--text); border-color: var(--accent); }
+.dbc-steps li.cur .n { background: var(--accent); color: #fff; }
+.dbc-steps li.done { color: var(--text); }
+.dbc-steps li.done .n { background: rgba(48,209,88,.3); }
+.dbc-steps li.bad .n { background: rgba(255,69,58,.4); }
+.dbc-steps.vertical { flex-direction: column; align-items: flex-start; }
+.dbc-body { font-size: 13.5px; line-height: 1.55; }
+.dbc-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.dbc-opt { display: block; padding: 10px 12px; border-radius: var(--radius-md); border: 1px solid var(--glass-border); cursor: pointer; }
+.dbc-opt.on { border-color: var(--accent); background: rgba(10,132,255,.08); }
+.dbc-salt { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 19px; letter-spacing: .06em; text-align: center; padding: 14px 10px;
+  margin: 8px 0; border-radius: var(--radius-md); border: 1px dashed var(--accent); background: rgba(10,132,255,.06); word-break: break-all; user-select: all; }
+.dbc-salt.own { letter-spacing: .2em; }
+@media (max-width: 760px) { .dbc-grid, .dbc-choice { grid-template-columns: 1fr; } .dbc-salt { font-size: 15px; } }

@@ -17,6 +17,7 @@ Az N8 Crosslink az FRN-t, a DMR-t és a Zellót egy közös rádióhálózattá 
 7. [Saját domain HTTPS-sel](#7-saját-domain-https-sel)
 8. [Frissítés](#8-frissítés)
 9. [Mentés és újrakezdés](#9-mentés-és-újrakezdés)
+10. [Az adatbázis titkosítása](#10-az-adatbázis-titkosítása)
 
 ## 1. Telepítés
 
@@ -77,6 +78,12 @@ A **🖥️ Rendszer → ⬆️ Frissítés** alatt ① látja a telepített ver
 <p align="center"><img src="../img/hu/backup.webp" alt="Mentés és újrakezdés" width="100%"></p>
 
 A **🖥️ Rendszer → 💾 Mentés és újrakezdés** alatt ① titkosított mentést készíthet ② – a kulcs a superadmin jelszava a mentés időpontjában. Itt a statisztika vagy az összes beállítás is visszaállítható.
+
+## 10. Az adatbázis titkosítása
+
+<p align="center"><img src="../img/en/dbcrypt.webp" alt="Az adatbázis titkosítása" width="100%"></p>
+
+A **🖥️ Rendszer → 🛡️ Titkosítás** alatt ① egy superadmin elindítja a varázslót ②: só generálása (vagy saját kifejezés), leírás, újbóli begépelés, megerősítés a superadmin jelszóval. A szolgáltatás újraindul, és SQLCipherrel (AES-256) titkosítja az adatbázist. **A sót sehol sem tároljuk** – őrizze biztonságban. Alatta látható, hogyan védett minden kapcsolat a többi N8-rendszerhez. Új telepítésnél a telepítő rögtön rákérdez.
 
 ---
 

@@ -94,6 +94,8 @@
   <div class="n8-upd" id="updateBanner" hidden></div>
   <!-- ⚖️ N8 Legal: Admins, solange Impressum & Datenschutz nicht bestätigt oder unvollständig sind -->
   <div id="legalBanner" hidden></div>
+  <!-- 🔐 N8 DB-Crypt: Admins, solange die Datenbank nicht verschlüsselt ist -->
+  <div class="banner warn" id="dbcBanner" hidden></div>
   <div class="banner" id="announceBanner" hidden>📢 <span class="grow" id="announceText"></span></div>
 
   <!-- ============================== LIVE ============================== -->
@@ -239,6 +241,7 @@
 </div>
 <div class="toast" id="toast"></div>
 <script src="/static/crosslink.js?v={{ version }}"></script>
+<script src="/static/crosslink-crypto.js?v={{ version }}"></script>
 <script>
   // N8 Kit: DE | EN neben Links und Anmeldung (derselbe Umschalter auf allen N8schicht-Seiten)
   N8Kit.langSwitch(document.querySelector('header .hdr-right'), { before: document.getElementById('userArea') });

@@ -17,6 +17,7 @@ N8 Crosslink verbindt FRN, DMR en Zello tot één gemeenschappelijk radionetwerk
 7. [Eigen domein met HTTPS](#7-eigen-domein-met-https)
 8. [Bijwerken](#8-bijwerken)
 9. [Back-up en opnieuw beginnen](#9-back-up-en-opnieuw-beginnen)
+10. [Database versleutelen](#10-database-versleutelen)
 
 ## 1. Installeren
 
@@ -77,6 +78,12 @@ Onder **🖥️ Systeem → ⬆️ Update** ① ziet u de geïnstalleerde versie
 <p align="center"><img src="../img/nl/backup.webp" alt="Back-up en opnieuw beginnen" width="100%"></p>
 
 Onder **🖥️ Systeem → 💾 Back-up en opnieuw beginnen** ① maakt u een versleutelde back-up ② – de sleutel is het superadmin-wachtwoord op het moment van de back-up. Hier kunt u ook statistieken of alle instellingen terugzetten.
+
+## 10. Database versleutelen
+
+<p align="center"><img src="../img/en/dbcrypt.webp" alt="Database versleutelen" width="100%"></p>
+
+Onder **🖥️ Systeem → 🛡️ Versleuteling** ① start een superadmin de assistent ②: een salt laten maken (of een eigen zin), opschrijven, opnieuw intikken, bevestigen met het superadmin-wachtwoord. De dienst start opnieuw en versleutelt de database met SQLCipher (AES-256). **De salt wordt nergens opgeslagen** – bewaar hem veilig. Daaronder zie je hoe elke verbinding met de andere N8-systemen beschermd is. Bij een nieuwe installatie vraagt het installatieprogramma het meteen.
 
 ---
 

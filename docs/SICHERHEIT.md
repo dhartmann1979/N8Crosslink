@@ -104,6 +104,11 @@ allem, was die Seite lädt (`/api/state`, `/api/events`, `/api/lastheard`, `/api
 
 Angemeldete Admins sehen alles; nach dem An- oder Abmelden baut die Seite die Live-Verbindung neu auf.
 
+## 🛡️ Verschlüsselung (ab 1.34.0)
+
+Datenbank mit SQLCipher verschlüsselt (N8 DB-Crypt), Übersicht aller Verbindungen zu den anderen N8-Systemen mit ihrem Schutz, FRN
+Master & Backup nur noch über HTTPS: eigene Seite **[VERSCHLUESSELUNG.md](VERSCHLUESSELUNG.md)**.
+
 ## Reverse-Proxy davor (empfohlen)
 
 N8 Crosslink bringt kein eigenes HTTPS mit. Soll das Dashboard aus dem Internet erreichbar sein, gehört ein **Reverse-Proxy** mit HTTPS davor –

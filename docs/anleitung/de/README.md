@@ -17,6 +17,7 @@ N8 Crosslink verbindet FRN, DMR und Zello zu einem gemeinsamen Funknetz. Diese A
 7. [Eigene Domain mit HTTPS](#7-eigene-domain-mit-https)
 8. [Aktualisieren](#8-aktualisieren)
 9. [Sichern und neu anfangen](#9-sichern-und-neu-anfangen)
+10. [Datenbank verschlüsseln](#10-datenbank-verschlüsseln)
 
 ## 1. Installieren
 
@@ -77,6 +78,12 @@ Unter **🖥️ System → ⬆️ Update** ① siehst du die installierte Versio
 <p align="center"><img src="../img/de/backup.webp" alt="Sichern und neu anfangen" width="100%"></p>
 
 Unter **🖥️ System → 💾 Backup & Neuanfang** ① erstellst du eine verschlüsselte Sicherung ② – der Schlüssel ist das Superadmin-Passwort zum Zeitpunkt der Sicherung. Hier lassen sich auch Statistik oder alle Einstellungen zurücksetzen.
+
+## 10. Datenbank verschlüsseln
+
+<p align="center"><img src="../img/de/dbcrypt.webp" alt="Datenbank verschlüsseln" width="100%"></p>
+
+Unter **🖥️ System → 🛡️ Verschlüsselung** ① startet ein Superadmin den Assistenten ②: Salz erzeugen (oder eigene Phrase), aufschreiben, noch einmal abtippen, mit dem Superadmin-Passwort bestätigen. Der Dienst startet neu und verschlüsselt die Datenbank mit SQLCipher (AES-256). **Das Salz wird nirgends gespeichert** – bewahre es sicher auf. Darunter siehst du, wie jede Verbindung zu den anderen N8-Systemen geschützt ist. Neue Installationen fragt der Installer direkt.
 
 ---
 

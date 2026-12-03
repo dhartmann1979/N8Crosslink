@@ -1,9 +1,15 @@
 #include "pitch.h"
 
+#include <cstring>
+#if defined(__ARM_FEATURE_DSP)
+#include <arm_acle.h>
+#endif
+
 #include "fastmath.h"
 #include "numeric.h"
 #include "constants.h"
 #include "enc_tables.h"
+#include "n8_pitch_net.h"
 
 namespace halfrate::enc {
 
@@ -24,14 +30,41 @@ void tracker_push(PitchTracker& t, const float* cost, const float* transition) {
 		std::array<uint8_t, kTrackerStates>& back = t.predecessor[t.frames % (t.depth + 1)];
 		float next[kTrackerStates];
 		float lowest = kHuge;
+		// N8: every score is at least the lowest one (smin), so a predecessor at distance d costs at least
+		// floor[d] = min over d' >= d of transition[d']; search outward from j and stop once that bound reaches
+		// the best path found. Exact up to ties between equal costs.
+		float floor_cost[kTrackerStates];
+		{
+			float m = kHuge;
+			for (int d = n - 1; d >= 0; d--) {
+				m = transition[d] < m ? transition[d] : m;
+				floor_cost[d] = m;
+			}
+		}
+		const float* sc = t.score.data();
+		float smin = kHuge;
+		for (int i = 0; i < n; i++) smin = sc[i] < smin ? sc[i] : smin;
 		for (int j = 0; j < n; j++) {
-			float best = kHuge;
-			int from = 0;
-			for (int i = 0; i < n; i++) {
-				float c = t.score[i] + transition[static_cast<long>(i) * n + j];
-				if (c < best) {
-					best = c;
-					from = i;
+			float best = sc[j] + transition[0];
+			int from = j;
+			for (int d = 1; d < n; d++) {
+				if (floor_cost[d] + smin >= best) break;
+				float td = transition[d];
+				int i = j - d;
+				if (i >= 0) {
+					float c = sc[i] + td;
+					if (c < best || (c == best && i < from)) {
+						best = c;
+						from = i;
+					}
+				}
+				i = j + d;
+				if (i < n) {
+					float c = sc[i] + td;
+					if (c < best) {
+						best = c;
+						from = i;
+					}
 				}
 			}
 			back[j] = static_cast<uint8_t>(from);
@@ -70,31 +103,49 @@ int8_t to_int8(float x) {
 
 }  // namespace
 
-void pitch_net_forward(const float* in, float* out) {
-	using namespace tables;
-	int8_t input[kNetInputs], hidden1_q[160], hidden2_q[96];
-	float hidden1[160], hidden2[96];
-	for (int i = 0; i < kNetInputs; i++) {
-		int j = i % kNetFeatures;
-		input[i] = to_int8((in[i] - kPitchNetMean[j]) * kPitchNetInvStd[j] * kNetInputScale);
+// N8: first layer over the pruned sparse inputs; the products of the int8 layers go two at a time (SMLAD on ARM).
+namespace {
+inline int32_t dot_s8(const int8_t* a, const int8_t* b, int n) {
+	int32_t acc = 0;
+	int i = 0;
+#if defined(__ARM_FEATURE_DSP)
+	for (; i + 4 <= n; i += 4) {
+		uint32_t x, y;
+		std::memcpy(&x, a + i, 4);
+		std::memcpy(&y, b + i, 4);
+		acc = __smlad(__sxtb16(x), __sxtb16(y), acc);
+		acc = __smlad(__sxtb16((x >> 8) | (x << 24)), __sxtb16((y >> 8) | (y << 24)), acc);
 	}
+#endif
+	for (; i < n; i++) acc += a[i] * b[i];
+	return acc;
+}
+}  // namespace
+
+void pitch_net_forward(const float* const* frames, float* out) {
+	using namespace tables;
+	int8_t used[kNetFrames][kNetUsedFeatures];
+	for (int f = 0; f < kNetFrames; f++)
+		for (int u = 0; u < kNetUsedFeatures; u++)
+			used[f][u] = frames[f] ? to_int8((frames[f][u] - kNetUsedMean[u]) * kNetUsedInvStd[u] * kNetInputScale)
+			                       : to_int8((0.0f - kNetUsedMean[u]) * kNetUsedInvStd[u] * kNetInputScale);
+	int8_t input[kNetSparseInputs], hidden1_q[160], hidden2_q[96];
+	float hidden1[160], hidden2[96];
+	for (int k = 0; k < kNetSparseInputs; k++) input[k] = used[kNetInputFrame[k]][kNetInputSlot[k]];
 	for (int o = 0; o < 160; o++) {
-		int32_t acc = 0;
-		for (int i = 0; i < kNetInputs; i++) acc += input[i] * kPitchNetWeights1[o * kNetInputs + i];
-		float y = kPitchNetBias1[o] + (kPitchNetScale1[o] * kNetLayer1Scale) * static_cast<float>(acc);
+		int32_t acc = dot_s8(input, &kNetW1[o * kNetSparseInputs], kNetSparseInputs);
+		float y = kNetBias1[o] + (kNetScale1[o] * kNetLayer1Scale) * static_cast<float>(acc);
 		hidden1[o] = y < 0.0f ? 0.0f : y;
 	}
 	for (int o = 0; o < 160; o++) hidden1_q[o] = to_int8(hidden1[o] * kNetHidden1Scale);
 	for (int o = 0; o < 96; o++) {
-		int32_t acc = 0;
-		for (int i = 0; i < 160; i++) acc += hidden1_q[i] * kPitchNetWeights2[o * 160 + i];
+		int32_t acc = dot_s8(hidden1_q, &kPitchNetWeights2[o * 160], 160);
 		float y = kPitchNetBias2[o] + (kPitchNetScale2[o] * kNetLayer2Scale) * static_cast<float>(acc);
 		hidden2[o] = y < 0.0f ? 0.0f : y;
 	}
 	for (int o = 0; o < 96; o++) hidden2_q[o] = to_int8(hidden2[o] * kNetHidden2Scale);
 	for (int o = 0; o < kNetOutputs; o++) {
-		int32_t acc = 0;
-		for (int i = 0; i < 96; i++) acc += hidden2_q[i] * kPitchNetWeights3[o * 96 + i];
+		int32_t acc = dot_s8(hidden2_q, &kPitchNetWeights3[o * 96], 96);
 		out[o] = kPitchNetBias3[o] + (kPitchNetScale3[o] * kNetLayer3Scale) * static_cast<float>(acc);
 	}
 	// log2 softmax

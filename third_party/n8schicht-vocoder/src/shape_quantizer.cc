@@ -1,5 +1,7 @@
 #include "shape_quantizer.h"
 
+#include <cstring>
+
 #include "constants.h"
 #include "tables.h"
 
@@ -8,7 +10,7 @@ namespace halfrate::enc {
 namespace {
 
 // Element `element`, basis function `order` of the size-n inverse DCT.
-inline float inverse_dct(int n, int element, int order) { return tables::kInverseDct[n - 1][element][order]; }
+inline float inverse_dct(int n, int element, int order) { return tables::inverse_dct_at(n, element, order); }
 
 // Inserts (value, id) into the ascending list of at most capacity entries.
 void insert_best(float* values, int* ids, int* count, int capacity, float value, int id) {
@@ -52,57 +54,69 @@ inline float dot4(const float* a, const float* b) {
 
 }  // namespace
 
-void init_shape_basis(ShapeBasis& basis, const core::Codebook& codebook) {
-	basis.offset.fill(0);
-	basis.values.fill(0.0f);
-	int offset = 0;
-	for (int L = kMinBasisHarmonics; L <= kMaxBasisHarmonics; L++) {
-		basis.offset[L] = offset;
-		float* rows = &basis.values[offset];
-		const int32_t* blocks = codebook.band_sizes[L];
-		// rows 0..6: coefficient 1 + row of the 8-point transform, through each block's pair (sum, difference)
-		for (int row = 0; row < 7; row++) {
-			float pair[4][2];
-			for (int i = 0; i < 4; i++) {
-				pair[i][0] = inverse_dct(8, 2 * i, 1 + row);
-				pair[i][1] = inverse_dct(8, 2 * i + 1, 1 + row);
-			}
-			int pos = 0;
-			for (int b = 0; b < 4; b++) {
-				int n = blocks[b];
-				if (n < 1) continue;
-				float sum = (pair[b][0] + pair[b][1]) * 0.5f;
-				float difference = (pair[b][0] - pair[b][1]) * kHalfInvSqrt2;
-				float* out = rows + row * L + pos;
-				pos += n;
-				for (int e = 0; e < n; e++) {
-					float v = sum * inverse_dct(n, e, 0);
-					if (n != 1) v = v + difference * inverse_dct(n, e, 1);
-					out[e] = v;
-				}
-			}
+namespace {
+// The 23 rows of L values for harmonic count L (kMinBasisHarmonics..kMaxBasisHarmonics).
+void build_rows(const core::Codebook& cb, int L, float* rows) {
+	std::memset(rows, 0, sizeof(float) * kBasisRows * L);
+	const int32_t* blocks = cb.band_sizes[L];
+	// rows 0..6: coefficient 1 + row of the 8-point transform, through each block's pair (sum, difference)
+	for (int row = 0; row < 7; row++) {
+		float pair[4][2];
+		for (int i = 0; i < 4; i++) {
+			pair[i][0] = inverse_dct(8, 2 * i, 1 + row);
+			pair[i][1] = inverse_dct(8, 2 * i + 1, 1 + row);
 		}
-		// rows 7 + 4 b + r: order 2 + r of block b's inverse DCT
 		int pos = 0;
 		for (int b = 0; b < 4; b++) {
 			int n = blocks[b];
-			for (int r = 0; r < 4; r++) {
-				if (r + 2 >= n) continue;
-				float* out = rows + (7 + 4 * b + r) * L + pos;
-				for (int e = 0; e < n; e++) out[e] = inverse_dct(n, e, 2 + r);
+			if (n < 1) continue;
+			float sum = (pair[b][0] + pair[b][1]) * 0.5f;
+			float difference = (pair[b][0] - pair[b][1]) * kHalfInvSqrt2;
+			float* out = rows + row * L + pos;
+			pos += n;
+			for (int e = 0; e < n; e++) {
+				float v = sum * inverse_dct(n, e, 0);
+				if (n != 1) v = v + difference * inverse_dct(n, e, 1);
+				out[e] = v;
 			}
-			pos = n + pos;
 		}
-		float reciprocal = tables::kReciprocalCount[L];
-		for (int row = 0; row < kBasisRows; row++) {
-			float* out = rows + row * L;
-			float s = 0.0f;
-			for (int i = 0; i < L; i++) s = s + out[i];
-			s = s * reciprocal;
-			for (int i = 0; i < L; i++) out[i] = out[i] - s;
-		}
-		offset = offset + kBasisRows * L;
 	}
+	// rows 7 + 4 b + r: order 2 + r of block b's inverse DCT
+	int pos = 0;
+	for (int b = 0; b < 4; b++) {
+		int n = blocks[b];
+		for (int r = 0; r < 4; r++) {
+			if (r + 2 >= n) continue;
+			float* out = rows + (7 + 4 * b + r) * L + pos;
+			for (int e = 0; e < n; e++) out[e] = inverse_dct(n, e, 2 + r);
+		}
+		pos = n + pos;
+	}
+	float reciprocal = tables::kReciprocalCount[L];
+	for (int row = 0; row < kBasisRows; row++) {
+		float* out = rows + row * L;
+		float s = 0.0f;
+		for (int i = 0; i < L; i++) s = s + out[i];
+		s = s * reciprocal;
+		for (int i = 0; i < L; i++) out[i] = out[i] - s;
+	}
+}
+}  // namespace
+
+void init_shape_basis(ShapeBasis& basis, const core::Codebook& codebook) {
+	basis.codebook = &codebook;
+	basis.built = -1;
+}
+
+// Counts below kMinBasisHarmonics read the rows of kMinBasisHarmonics (as the full table did: their offset was 0).
+const float* ShapeBasis::rows(int harmonic_count) const {
+	int L = harmonic_count;
+	int key = (L >= kMinBasisHarmonics && L <= kMaxBasisHarmonics) ? L : kMinBasisHarmonics;
+	if (built != key) {
+		build_rows(*codebook, key, values.data());
+		built = key;
+	}
+	return values.data();
 }
 
 int search_shape(const ShapeBasis& basis, const core::Codebook& codebook, int L, const float* x, const float* w,
@@ -114,7 +128,7 @@ int search_shape(const ShapeBasis& basis, const core::Codebook& codebook, int L,
 	const float* rows = basis.rows(L);
 	float wx[kMaxBasisHarmonics];
 	float gram[kBasisRows][kBasisRows], correlation[kBasisRows];
-	float low_energy[512], high_energy[128], detail_energy[4][32];
+	float high_energy[128], detail_energy[4][32];
 	float low_values[16], high_values[16], residual1[kBasisRows], residual3[16];
 	int low_ids[16], high_ids[16], low_count = 0, detail[4];
 	const float* chosen[4];
@@ -139,16 +153,6 @@ int search_shape(const ShapeBasis& basis, const core::Codebook& codebook, int L,
 	}
 	const float(*low_book)[3] = codebook.shape_low;
 	const float(*high_book)[4] = codebook.shape_high;
-	for (int j = 0; j < 512; j++) {
-		const float* p = low_book[j];
-		float acc = 0.0f;
-		for (int a = 0; a < 3; a++) {
-			float t = 0.0f;
-			for (int b = 0; b < 3; b++) t = t + gram[a][b] * p[b];
-			acc = acc + t * p[a];
-		}
-		low_energy[j] = acc;
-	}
 	for (int j = 0; j < 128; j++) {
 		const float* p = high_book[j];
 		float acc = 0.0f;
@@ -166,15 +170,21 @@ int search_shape(const ShapeBasis& basis, const core::Codebook& codebook, int L,
 			detail_energy[b][e] = acc;
 		}
 	}
-	// stage 1: shape-low
+	// stage 1: shape-low (N8: the candidate's energy computed here instead of kept in a 512-entry table, 2 KB stack)
 	for (int j = 0; j < 512; j++) {
 		const float* p = low_book[j];
+		float low_energy_j = 0.0f;
+		for (int a = 0; a < 3; a++) {
+			float q = 0.0f;
+			for (int b = 0; b < 3; b++) q = q + gram[a][b] * p[b];
+			low_energy_j = low_energy_j + q * p[a];
+		}
 		float t = p[0] * correlation[0];
 		float u1 = p[1] * correlation[1], u2 = p[2] * correlation[2];
 		t = t + u1;
 		t = t + u2;
 		t = t + t;
-		insert_best(low_values, low_ids, &low_count, best_low, (energy + low_energy[j]) - t, j);
+		insert_best(low_values, low_ids, &low_count, best_low, (energy + low_energy_j) - t, j);
 	}
 	int results = 0;
 	for (int i1 = 0; i1 < low_count; i1++) {

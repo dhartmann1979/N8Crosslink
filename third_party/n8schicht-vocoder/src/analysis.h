@@ -21,26 +21,31 @@ struct Spectrum {
 	std::array<float, kSpectrumBins> im;
 };
 
-// One analysis window and what is precomputed from it: the window's transform sampled every 1/16 bin, and for
-// each grid pitch the FFT bins of each harmonic with their weights (the window response at the bin's distance from
-// the harmonic). Harmonics of all pitches are numbered together: pitch j has harmonics first_harmonic[j] ..
-// first_harmonic[j + 1] - 1.
+// One analysis window and what is precomputed from it: the window's transform sampled every 1/16 bin. The FFT
+// bins of each grid harmonic do not depend on the window and come from a table (analysis_bins.cc); the weights (the
+// window response at the bin's distance from the harmonic) are computed when used. Harmonics of all pitches are
+// numbered together: pitch j has harmonics kGridFirstHarmonic[j] .. kGridFirstHarmonic[j + 1] - 1.
+// N8: this replaces ~160 KB of per-window tables in RAM (weights, offsets, energies) for the MK22.
 struct AnalysisWindow {
 	int32_t length = 0;
 	int32_t half = 0;
 	const float* window = nullptr;
 	std::array<float, 513> response{};  // window transform at (index - 256) / 16 bins
-	std::array<int32_t, kPitchCount + 1> first_harmonic{};
-	std::array<int16_t, kGridHarmonics> first_bin{};
-	std::array<int16_t, kGridHarmonics> bin_count{};
-	std::array<int32_t, kGridHarmonics> weight_offset{};  // into weights
-	std::array<float, kGridHarmonics> weight_energy{};    // sum of squared weights (+ 1e-12)
-	std::array<float, kGridHarmonics> gain{};             // 1 / weight_energy
-	std::array<float, kGridWeights> weights{};
 	std::array<int16_t, kSilenceBands> silence_first_bin{};
 	std::array<int16_t, kSilenceBands> silence_bin_count{};
 	std::array<float, kSilenceBands> silence_norm{};  // sum of squared window weights of the band
 };
+
+extern const int16_t kGridFirstHarmonic[kPitchCount + 1];
+extern const uint8_t kGridFirstBin[kGridHarmonics];
+extern const uint8_t kGridBinCount[kGridHarmonics];
+
+// The weights of harmonic k (1-based) of grid pitch `pitch`: w[0..n-1] for the bins kGridFirstBin[h]...; returns
+// the sum of their squares plus kTiny (what the fit divides by). n = kGridBinCount[h].
+float harmonic_weights(const AnalysisWindow& an, int pitch, int k, float* w);
+
+// Sum of squared weights (+ tiny) of harmonics 1..count of grid pitch `pitch`.
+void harmonic_energies(const AnalysisWindow& an, int pitch, int count, float* out);
 
 // The harmonic fit of one frame at one pitch.
 struct HarmonicFit {

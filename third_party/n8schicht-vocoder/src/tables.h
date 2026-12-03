@@ -9,6 +9,8 @@ namespace halfrate::tables {
 
 // cosine.cc: cos(2 pi i / 8192) for i = 0..8191, one turn. sin is kCosine[(i + 6144) & 8191].
 extern const float kCosine[8192];
+// N8: cos(2 pi i / 8192), i taken mod 8192 (the MCU build keeps only a quarter table behind the same call).
+inline float cosine(uint32_t i) { return kCosine[i & 8191u]; }
 
 // golay.cc: the (23,12) Golay code.
 extern const uint32_t kGolayParityRows[12];          // parity bits of each data bit, data bit 11 first
@@ -28,6 +30,8 @@ extern const float kShapeDetail3Codebook[16][4];
 extern const float kShapeDetail4Codebook[8][4];
 // kInverseDct[n - 1][i][k]: element i of basis function k of the size-n inverse DCT, n = 1..17
 extern const float kInverseDct[17][18][18];
+// N8: element i of basis function k of the size-n inverse DCT.
+inline float inverse_dct_at(int n, int i, int k) { return kInverseDct[n - 1][i][k]; }
 extern const float kHalfLog2Count[64];    // log2(L) / 2
 extern const float kReciprocalCount[64];  // 1 / L (0 for L = 0)
 

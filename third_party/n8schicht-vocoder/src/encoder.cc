@@ -477,8 +477,8 @@ void filter_input(Encoder& e, const int16_t* pcm, float* x) {
 	if (corner > 0.0f) {
 		if (!(hp.designed_hz == corner)) {
 			int w8 = to_int32_sat((corner * 8192.0f) / 8000.0f + 0.5f);
-			float c = tables::kCosine[static_cast<uint32_t>(w8) & 0x1fff];
-			float alpha = tables::kCosine[(static_cast<uint32_t>(w8) + 0x1800u) & 0x1fff];
+			float c = tables::cosine(static_cast<uint32_t>(w8) & 0x1fff);
+			float alpha = tables::cosine((static_cast<uint32_t>(w8) + 0x1800u) & 0x1fff);
 			alpha = alpha * kInvSqrt2;
 			float denominator = alpha + 1.0f;
 			float one_plus_cos = c + 1.0f;
@@ -514,18 +514,16 @@ void filter_input(Encoder& e, const int16_t* pcm, float* x) {
 void update_transitions(Encoder& e) {
 	const EncoderOptions& o = e.options;
 	const float* lf = e.log2_fundamental.data();
-	for (int r = 0; r < kPitchCount; r++) {
-		float* row = &e.transition[static_cast<size_t>(r) * kPitchCount];
-		for (int c = 0; c < kPitchCount; c++) {
-			float d = lf[r] - lf[c];
-			float ad = d < 0.0f ? -d : d;
-			float s1 = (ad + -1.0f) * kOctaveJumpScale;
-			float octave = 0.0f, jump = 0.0f;
-			if (std::fabs(s1) < 3.0f) octave = o.octave_jump_cost * fast_exp2(s1 * (s1 * kOctaveJumpExponent));
-			float f = ad - o.pitch_jump_free;
-			if (f > 0.0f) jump = f * o.pitch_jump_cost;
-			row[c] = octave + jump;
-		}
+	float step = (lf[0] - lf[kPitchCount - 1]) / static_cast<float>(kPitchCount - 1);  // mean grid step, octaves
+	step = step < 0.0f ? -step : step;
+	for (int d = 0; d < kPitchCount; d++) {
+		float ad = step * static_cast<float>(d);
+		float s1 = (ad + -1.0f) * kOctaveJumpScale;
+		float octave = 0.0f, jump = 0.0f;
+		if (std::fabs(s1) < 3.0f) octave = o.octave_jump_cost * fast_exp2(s1 * (s1 * kOctaveJumpExponent));
+		float f = ad - o.pitch_jump_free;
+		if (f > 0.0f) jump = f * o.pitch_jump_cost;
+		e.transition[static_cast<size_t>(d)] = octave + jump;
 	}
 }
 
@@ -584,12 +582,13 @@ void analyse_frame(Encoder& e, int64_t count) {
 	for (int i = 0; i < kPitchCount; i++)
 		e.pitch_cost[i] = (e.fit_cost[i] + e.yin_cost[i] * o.yin_weight) + e.log2_ratio_to_lowest[i] * low_pitch_penalty;
 
-	// pitch network features: 120 fit costs, 120 YIN values, 64 band log energies (relative to the largest), level
-	std::array<float, kNetFeatures>& features = e.features[static_cast<size_t>(count % 6)];
-	std::memcpy(&features[0], e.fit_cost.data(), sizeof(float) * kPitchCount);
-	std::memcpy(&features[kPitchCount], e.yin_cost.data(), sizeof(float) * kPitchCount);
+	// pitch network features: 120 fit costs, 120 YIN values, 64 band log energies (relative to the largest), level;
+	// N8: kept only for the features the pruned network reads
 	{
-		float* band = &features[2 * kPitchCount];
+		float all[kNetFeatures];
+		std::memcpy(&all[0], e.fit_cost.data(), sizeof(float) * kPitchCount);
+		std::memcpy(&all[kPitchCount], e.yin_cost.data(), sizeof(float) * kPitchCount);
+		float* band = &all[2 * kPitchCount];
 		float top = kVeryNegative;
 		const Spectrum& s = slot.pitch_spectrum;
 		for (int k = 0; k < 64; k++) {
@@ -603,18 +602,17 @@ void analyse_frame(Encoder& e, int64_t count) {
 			top = v > top ? v : top;
 		}
 		for (int k = 0; k < 64; k++) band[k] = band[k] - top;
-		features[kNetFeatures - 1] = slot.level_db * kLevelFeatureScale;
+		all[kNetFeatures - 1] = slot.level_db * kLevelFeatureScale;
+		std::array<float, tables::kNetUsedFeatures>& features = e.features[static_cast<size_t>(count % 6)];
+		for (int u = 0; u < tables::kNetUsedFeatures; u++) features[u] = all[tables::kNetUsedFeature[u]];
 	}
 	if (o.pitch_net_weight > 0.0f) {
+		const float* frames[kNetFrames];
 		for (int i = 0; i < kNetFrames; i++) {
 			int64_t m = count - 5 + i;
-			float* in = &e.net_input[static_cast<size_t>(i) * kNetFeatures];
-			if (m < 0)
-				std::memset(in, 0, sizeof(float) * kNetFeatures);
-			else
-				std::memcpy(in, e.features[static_cast<size_t>(m % 6)].data(), sizeof(float) * kNetFeatures);
+			frames[i] = m < 0 ? nullptr : e.features[static_cast<size_t>(m % 6)].data();
 		}
-		pitch_net_forward(e.net_input.data(), e.net_output.data());
+		pitch_net_forward(frames, e.net_output.data());
 		float w = o.pitch_net_weight;
 		for (int i = 0; i < kPitchCount; i++) e.pitch_cost[i] = e.pitch_cost[i] - e.net_output[i] * w;
 	}
@@ -682,7 +680,6 @@ void encoder_reset(Encoder& e) {
 	e.highpass.x1 = e.highpass.x2 = e.highpass.y1 = e.highpass.y2 = 0.0f;
 	e.highpass.designed_hz = -1.0f;
 	for (auto& f : e.features) f.fill(0.0f);
-	e.net_input.fill(0.0f);
 	e.net_output.fill(0.0f);
 	e.transitions_dirty = true;
 }
@@ -717,7 +714,8 @@ void encoder_init(Encoder& e) {
 void encode_frame(Encoder& e, const int16_t* pcm, core::FrameFields& fields) {
 	const EncoderOptions& o = e.options;
 	SignalHistory& history = e.history;
-	std::memmove(&history.samples[0], &history.samples[kFrameSamples], sizeof(float) * kNewSamples);
+	// N8: a plain word loop (newlib-nano's memmove copies byte by byte)
+	for (int i = 0; i < kNewSamples; i++) history.samples[static_cast<size_t>(i)] = history.samples[static_cast<size_t>(i + kFrameSamples)];
 	filter_input(e, pcm, &history.samples[kNewSamples]);
 
 	int64_t count = history.frame_count;
@@ -863,8 +861,9 @@ void encode_frame(Encoder& e, const int16_t* pcm, core::FrameFields& fields) {
 	if (n >= 1 && slot.peak >= o.peak_threshold)
 		for (int i = 0; i < n; i++) amps[i] = amps[i] - o.peak_reduction;
 	if (rescore.enabled) {
-		int first = e.short_window.first_harmonic[pitch];
-		band_energies(e, rescore, amps, n, flags, &e.short_window.weight_energy[first], slot, f0);
+		float energies[kMaxFitHarmonics];
+		harmonic_energies(e.short_window, pitch, n, energies);
+		band_energies(e, rescore, amps, n, flags, energies, slot, f0);
 	}
 	bool unvoiced = !is_voiced(voicing);
 	int keep;

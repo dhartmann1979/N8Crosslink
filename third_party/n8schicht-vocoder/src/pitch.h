@@ -25,13 +25,14 @@ struct PitchTracker {
 
 void tracker_reset(PitchTracker& t, int states, int depth);
 
-// Adds a frame: cost[state], transition[from * states + to]. Scores are kept relative to the best one.
+// Adds a frame: cost[state], transition[|from - to|] (N8: by grid distance). Scores are kept relative to the best one.
 void tracker_push(PitchTracker& t, const float* cost, const float* transition);
 
 // The state on the best path, `lag` frames before the newest (lag <= depth).
 int tracker_decide(const PitchTracker& t, int lag);
 
 // The pitch network over six frames of features (oldest first): out[0..120] are log2 posteriors.
-void pitch_net_forward(const float* in, float* out);
+// N8: frames[0..5] point at the used features of each frame (oldest first), nullptr for frames before the start.
+void pitch_net_forward(const float* const* frames, float* out);
 
 }  // namespace halfrate::enc

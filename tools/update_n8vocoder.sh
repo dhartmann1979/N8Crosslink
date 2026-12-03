@@ -38,4 +38,5 @@ bad = [str(f) for f in d.iterdir() if "QtGlobal" in f.read_text(errors="ignore")
 if bad: sys.exit("Qt-Reste: " + ", ".join(bad))
 PY
 echo "$SHA" > "$DST/UPSTREAM_COMMIT"
+echo "⚠ Die Encoder-Optimierungen seit 1.1.0 (README, Änderung 3) sind damit weg – von Hand wieder einspielen." >&2
 "$DST/build.sh" "$TMP/libn8vocoder.so" >/dev/null && echo "✔ DroidStar ${SHA:0:12} übernommen, Testbau ok – jetzt Tests laufen lassen und VERSION erhöhen"

@@ -19,10 +19,12 @@ constexpr int kMaxBasisHarmonics = 56;
 constexpr int kBasisValues = kBasisRows * 1560;  // 23 rows of L values for L = 9..56
 constexpr int kMaxShapeResults = 16;
 
+// N8: the basis rows of one harmonic count at a time (built when L changes) instead of all 48 counts (~140 KB).
 struct ShapeBasis {
-	std::array<int32_t, kMaxBasisHarmonics + 1> offset{};  // first value of L's rows in values
-	std::array<float, kBasisValues> values{};
-	const float* rows(int harmonic_count) const { return &values[offset[harmonic_count]]; }
+	const core::Codebook* codebook = nullptr;
+	mutable int32_t built = -1;  // the L whose rows are in values
+	mutable std::array<float, kBasisRows * kMaxBasisHarmonics> values{};
+	const float* rows(int harmonic_count) const;
 };
 
 // One search result: the six shape fields and the weighted distortion.

@@ -17,6 +17,10 @@ hr_decoder* hr_decoder_new(void) { return new (std::nothrow) hr_decoder(); }
 
 void hr_decoder_free(hr_decoder* d) { delete d; }
 
+// N8: a decoder in caller memory (hr_decoder_size() bytes, 8-byte aligned).
+size_t hr_decoder_size(void) { return sizeof(hr_decoder); }
+hr_decoder* hr_decoder_init_at(void* mem) { return new (mem) hr_decoder(); }
+
 int hr_decoder_set(hr_decoder* d, const char* name, double value) {
 	if (!d || !name) return -1;
 	return d->decoder.set(name, value) ? 0 : -1;

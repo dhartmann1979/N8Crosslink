@@ -61,6 +61,14 @@ void hr_frame_from_bits(const uint8_t *bits, uint8_t *frame);
 
 const char *hr_version(void);
 
+/* N8: encoder/decoder in caller memory, no heap (for firmware). */
+#include <stddef.h>
+size_t hr_encoder_size(void);
+size_t hr_history_size(void);
+hr_encoder *hr_encoder_init_at(void *mem, void *history);
+size_t hr_decoder_size(void);
+hr_decoder *hr_decoder_init_at(void *mem);
+
 #ifdef __cplusplus
 }
 #endif

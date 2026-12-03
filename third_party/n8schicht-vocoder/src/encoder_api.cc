@@ -8,19 +8,40 @@
 #include "halfrate.h"
 
 struct hr_encoder {
+	explicit hr_encoder(halfrate::enc::SignalHistory& h) : encoder(h) {}
 	halfrate::enc::Encoder encoder;
+	halfrate::enc::SignalHistory* owned_history = nullptr;
 };
 
 extern "C" {
 
 hr_encoder* hr_encoder_new(void) {
-	hr_encoder* e = new (std::nothrow) hr_encoder;
-	if (!e) return nullptr;
+	halfrate::enc::SignalHistory* h = new (std::nothrow) halfrate::enc::SignalHistory;
+	if (!h) return nullptr;
+	hr_encoder* e = new (std::nothrow) hr_encoder(*h);
+	if (!e) {
+		delete h;
+		return nullptr;
+	}
+	e->owned_history = h;
 	halfrate::enc::encoder_init(e->encoder);
 	return e;
 }
 
-void hr_encoder_free(hr_encoder* e) { delete e; }
+void hr_encoder_free(hr_encoder* e) {
+	if (!e) return;
+	delete e->owned_history;
+	delete e;
+}
+
+// N8: an encoder in caller memory (mem: hr_encoder_size() bytes, 8-byte aligned; history: hr_history_size() bytes).
+size_t hr_encoder_size(void) { return sizeof(hr_encoder); }
+size_t hr_history_size(void) { return sizeof(halfrate::enc::SignalHistory); }
+hr_encoder* hr_encoder_init_at(void* mem, void* history) {
+	hr_encoder* e = new (mem) hr_encoder(*static_cast<halfrate::enc::SignalHistory*>(history));
+	halfrate::enc::encoder_init(e->encoder);
+	return e;
+}
 
 int hr_encoder_set(hr_encoder* e, const char* name, double value) {
 	if (!e || !name) return -1;

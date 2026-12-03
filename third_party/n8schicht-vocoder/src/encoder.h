@@ -16,6 +16,7 @@
 #include "options.h"
 #include "pitch.h"
 #include "shape_quantizer.h"
+#include "n8_pitch_net.h"
 
 namespace halfrate::enc {
 
@@ -38,6 +39,9 @@ struct RescoreInput {
 };
 
 struct Encoder {
+	// N8: the history (~18 KB) lives where the caller puts it (on the MK22 in the other RAM block)
+	explicit Encoder(SignalHistory& h) : history(h) {}
+
 	EncoderOptions options;
 	bool transitions_dirty = true;  // the tracker's transition costs depend on options
 
@@ -46,13 +50,14 @@ struct Encoder {
 	std::array<float, kPitchCount> log2_fundamental{};
 	std::array<float, kPitchCount> log2_ratio_to_lowest{};  // log2 f[0] - log2 f[i]: octaves below index 0
 	std::array<int32_t, kPitchCount> octave_below{};        // index one octave lower (-1: none within 0.06)
-	std::array<float, kPitchCount * kPitchCount> transition{};  // tracker cost [from * 120 + to]
+	// N8: tracker cost by grid distance |from - to| (the grid is near-uniform in log pitch) instead of a 120 x 120 table
+	std::array<float, kPitchCount> transition{};
 
 	AnalysisWindow long_window;   // 256 points: pitch
 	AnalysisWindow short_window;  // 160 points: amplitudes
 	ShapeBasis shape_basis;
 
-	SignalHistory history;
+	SignalHistory& history;
 	PitchTracker tracker;
 
 	// gate
@@ -77,8 +82,8 @@ struct Encoder {
 	HighPass highpass;
 
 	// pitch network input: the last six frames' features (frame n in features[n % 6])
-	std::array<std::array<float, kNetFeatures>, kNetFrames> features{};
-	std::array<float, kNetInputs> net_input{};
+	// N8: only the features the pruned network reads (n8_pitch_net.h)
+	std::array<std::array<float, tables::kNetUsedFeatures>, kNetFrames> features{};
 	std::array<float, kNetOutputs> net_output{};
 
 	// per grid pitch, this frame

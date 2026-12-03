@@ -2,6 +2,18 @@
 
 Alle Änderungen an N8 Crosslink. Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.37.0] – 2026-12-03
+
+### ⚡ N8schicht-Vocoder 1.1.0: schnellerer Encoder
+
+- Der **Encoder** des N8schicht-Vocoders braucht rund **28 % weniger Rechenzeit** (x86: 169 statt 235 µs je Rahmen) und
+  nur noch einen Bruchteil des Speichers. Die **Sprachqualität bleibt gleich** (PESQ-NB 2,913 statt 2,894 auf 15 Testdateien).
+- Die Verbesserungen stammen aus dem Funkgeräte-Vocoder (N8-OpenGD77, `firmware/n8-vocoder`): beschnittenes Pitch-Netz,
+  Analysefenster ohne große Tabellen, Formbasis bei Bedarf, schnellerer Pitch-Tracker.
+- Der **Decoder** ist unverändert (gleiche Ausgabe, gleiche Geschwindigkeit).
+- Nach dem Update baut das Update-Skript die Bibliothek automatisch neu (Quellen geändert).
+- Doku: [docs/VOCODER.md](docs/VOCODER.md), Abschnitt „Encoder 1.1.0“.
+
 ## [1.36.0] – 2026-12-02
 
 ### 🆘 Notzugang vom Portal

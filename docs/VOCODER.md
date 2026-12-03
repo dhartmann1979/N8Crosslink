@@ -29,6 +29,7 @@ Ein **Fork des Software-Codecs aus [DroidStar](https://github.com/nostar/DroidSt
 | **Encoder-Nachlauf** | der Encoder gibt 2 Rahmen (40 ms) verzögert aus; am Ende jedes Durchgangs werden 2 Stille-Rahmen nachgeschoben, damit nach DMR nichts abgeschnitten wird |
 | Rücksetzen je Durchgang | Encoder/Decoder beginnen jede Übertragung sauber |
 | Klang live einstellbar | Regler im Popup wirken sofort, ohne Neustart |
+| **Schnellerer, schlankerer Encoder** (seit 1.1.0) | ca. 28 % weniger Rechenzeit und ein Bruchteil des Speichers (Details unten), Sprachqualität gleich (PESQ 2,913 statt 2,894) |
 
 **Bauen:** Installer und Update bauen die Bibliothek mit `g++` direkt aus dem Repository (kein Download): `/opt/n8crosslink/lib/libn8vocoder.so` (root, 644). Neu gebaut wird nur, wenn sich die Quellen geändert haben (Prüfsumme in `libn8vocoder.ref`). Von Hand:
 
@@ -41,8 +42,31 @@ oder **Admin → 🎛️ Vocoder → „🔨 Vocoder bauen / aktualisieren“**.
 Von Hand testen:
 ```
 cd /opt/n8crosslink && sudo -u n8crosslink venv/bin/python -m n8crosslink.cli vocoder-test --mode n8vocoder
-→ OK n8vocoder: 0.5 ms je Rahmen, 1 kHz -> 997 Hz N8schicht-Vocoder 1.0.0 (DroidStar fc8e340a61d6)
+→ OK n8vocoder: 0.5 ms je Rahmen, 1 kHz -> 997 Hz N8schicht-Vocoder 1.1.0 (DroidStar fc8e340a61d6)
 ```
+
+
+### ⚡ Encoder 1.1.0: Erkenntnisse aus dem Funkgeräte-Vocoder
+
+Für die Funkgeräte-Firmware (N8-OpenGD77, `firmware/n8-vocoder`) wurde der Vocoder so verkleinert, dass er auf einen
+Cortex-M4 passt. Was davon auch auf PC und Raspberry Pi hilft, steckt seit 1.1.0 hier im Encoder:
+
+- **Pitch-Netz beschnitten:** Die erste Schicht liest nur noch die 92 wichtigsten der 1830 Eingänge (76 Merkmale) statt
+  aller. Das Netz schrumpft von 290 KB auf wenige KB.
+- **Analysefenster** ohne 2 × 163 KB Tabellen: Die Gewichte je Harmonischer werden bei Bedarf gerechnet.
+- **Formbasis** nur für die gerade gebrauchte Harmonischenzahl (statt 144 KB für alle).
+- **Pitch-Tracker:** Übergangskosten nach Abstand (120 statt 14.400 Werte) und eine exakt beschnittene Viterbi-Suche.
+
+Gemessen auf 15 Testdateien (Deutsch, Englisch, Ziffern), x86:
+
+| | 1.0.0 | 1.1.0 |
+|---|---|---|
+| Encoder je Rahmen | 235 µs | 169 µs |
+| Decoder je Rahmen | 20 µs | 20 µs (unverändert, gleiche Ausgabe) |
+| PESQ-NB | 2,894 | 2,913 |
+
+Der Encoder liefert dadurch etwas andere Bits als 1.0.0 (die Pitch-Wahl stimmt in 83 % der Rahmen überein), klingt aber
+mindestens gleich gut. Der Decoder ist unverändert.
 
 ---
 

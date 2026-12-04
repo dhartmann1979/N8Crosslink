@@ -95,6 +95,8 @@ class DmrPort(Port):
         self.ignored_streams: deque[bytes] = deque(maxlen=16)
         self.stats = {"pings": 0, "pongs": 0, "rx_pkts": 0, "tx_pkts": 0}
         self.connected_since = 0.0
+        self.link: DmrPort = self          # Verbindung zum Server (Raum 2 nutzt die von Raum 1)
+        self.subs: list[DmrPort] = []      # weitere Talkgroups über diese Verbindung (Raum 2)
 
     @property
     def peer_id(self) -> bytes:
@@ -171,6 +173,11 @@ class DmrPort(Port):
         self.login_state = "idle"
         self.set_state(False, "getrennt", why)
 
+    def set_state(self, online: bool, state: str, detail: str = "") -> None:
+        super().set_state(online, state, detail)
+        for sub in self.subs:
+            sub.link_changed()
+
     # ------------------------------------------------------------ Pakete
     def _on_packet(self, data: bytes) -> None:
         if data[:4] == b"DMRD":
@@ -233,10 +240,21 @@ class DmrPort(Port):
         group = not (bits & 0x40)
         ftype = (bits >> 4) & 0x03
         dtype = bits & 0x0F
+        if not group:
+            return
+        for sub in self.subs:                  # Raum 2: eigene Talkgroup zuerst – auch wenn Raum 1 „alle“ (TG 0) hört
+            if sub.enabled and sub.matches(slot, dst):
+                sub._on_voice(d, src, dst, ftype, dtype, stream_id, payload)
+                return
+        if self.matches(slot, dst):
+            self._on_voice(d, src, dst, ftype, dtype, stream_id, payload)
+
+    def matches(self, slot: int, dst: int) -> bool:
         s = self.section
         tg_rx = int(s.get("tg_rx") or 0)
-        if slot != int(s["slot"]) or not group or (tg_rx and dst != tg_rx):
-            return
+        return slot == int(s["slot"]) and (not tg_rx or dst == tg_rx)
+
+    def _on_voice(self, d: bytes, src: int, dst: int, ftype: int, dtype: int, stream_id: bytes, payload: bytes) -> None:  # noqa: ARG002
         if ftype == 2 and dtype not in (B.DT_VOICE_LC_HEADER, B.DT_TERMINATOR_WITH_LC):
             return  # Daten (z. B. GPS/SMS) ignorieren
         if stream_id in self.ignored_streams:
@@ -286,12 +304,12 @@ class DmrPort(Port):
         u = db.userdb_lookup(src)
         if u:
             name = f"{u['callsign']} {u['name']}".strip()
-            return Talker(source="dmr", name=name, callsign=u["callsign"], dmr_id=src, city=u.get("city") or "",
+            return Talker(source=self.key, name=name, callsign=u["callsign"], dmr_id=src, city=u.get("city") or "",
                           detail=detail, extra={"frid": u.get("frid", False), "tg": dst})
         ids = getattr(self.router, "idlists", None)
         if ids is not None:
             ids.lookup_later(src)       # unbekannt -> FreeRadioID-Einzelabfrage
-        return Talker(source="dmr", name=str(src), callsign=str(src), dmr_id=src, detail=detail,
+        return Talker(source=self.key, name=str(src), callsign=str(src), dmr_id=src, detail=detail,
                       extra={"frid": False, "tg": dst})
 
     async def _rx_worker(self, rx: RxStream) -> None:
@@ -332,7 +350,7 @@ class DmrPort(Port):
 
     # ------------------------------------------------------------ Senden
     def can_tx(self) -> bool:
-        return super().can_tx() and self.login_state == "connected" and self.vocoder is not None
+        return super().can_tx() and self.link.login_state == "connected" and self.vocoder is not None
 
     def tx_begin(self, talker: Talker) -> None:
         s = self.section
@@ -348,9 +366,9 @@ class DmrPort(Port):
         if hasattr(self.vocoder, "new_stream"):
             self.vocoder.new_stream("enc")
         self.tx.task = self.spawn(self._tx_loop(self.tx, prev))
-        if s.get("send_dmra"):
+        if s.get("send_dmra") and self.link.transport:
             for i, blk in enumerate(B.talker_alias_blocks(talker.short())):
-                self.transport.sendto(b"DMRA" + src.to_bytes(3, "big") + bytes([i]) + blk[2:9])
+                self.link.transport.sendto(b"DMRA" + src.to_bytes(3, "big") + bytes([i]) + blk[2:9])
 
     def tx_audio(self, pcm: bytes) -> None:
         tx = self.tx
@@ -372,14 +390,14 @@ class DmrPort(Port):
             tx.ending = True
 
     def _dmrd(self, tx: TxStream, bits: int, payload: bytes) -> None:
-        s = self.section
+        s, ln = self.section, self.link
         slot_bit = 0x80 if int(s["slot"]) == 2 else 0x00
-        pkt = (b"DMRD" + bytes([self.seq & 0xFF]) + tx.src.to_bytes(3, "big") + tx.dst.to_bytes(3, "big")
-               + self.peer_id + bytes([slot_bit | bits]) + tx.stream_id + payload + b"\x00\x00")
-        self.seq = (self.seq + 1) & 0xFF
-        if self.transport and self.login_state == "connected":
-            self.transport.sendto(pkt)
-            self.stats["tx_pkts"] += 1
+        pkt = (b"DMRD" + bytes([ln.seq & 0xFF]) + tx.src.to_bytes(3, "big") + tx.dst.to_bytes(3, "big")
+               + ln.peer_id + bytes([slot_bit | bits]) + tx.stream_id + payload + b"\x00\x00")
+        ln.seq = (ln.seq + 1) & 0xFF
+        if ln.transport and ln.login_state == "connected":
+            ln.transport.sendto(pkt)
+            ln.stats["tx_pkts"] += 1
 
     async def _tx_loop(self, tx: TxStream, prev: asyncio.Task | None = None) -> None:
         loop = asyncio.get_running_loop()
@@ -459,3 +477,64 @@ class DmrPort(Port):
                 "tg_tx_name": self.router.db.tg_name(int(s.get("tg_tx") or 0)),
                 "stats": self.stats, "userdb": self.router.db.userdb_info()}
 
+
+class Dmr2Port(DmrPort):
+    """🚪 Raum 2 (ab 1.38.0): eigene Talkgroup über dieselbe DMR-Verbindung wie Raum 1.
+
+    Server, Peer-ID, Passwort, Color Code, Talker Alias und Ende-Erkennung kommen aus ``dmr``; Zeitschlitz, Talkgroups,
+    Quell-ID und Pegel aus ``dmr2``. Keine eigene Anmeldung am Server – Raum 2 ist online, solange Raum 1 verbunden ist."""
+    key = "dmr2"
+    label = "DMR 2"
+    OWN = ("slot", "tg_rx", "tg_tx", "src_id", "rx_gain_db", "tx_gain_db")
+
+    def __init__(self, router, cfg, vocoder, link: DmrPort) -> None:  # noqa: ANN001
+        super().__init__(router, cfg, vocoder)
+        self.link = link
+        link.subs.append(self)
+        own = cfg.get("dmr2", {})
+        sec = dict(cfg.get("dmr", {}))
+        sec.update({k: own[k] for k in self.OWN if k in own})
+        if not int(sec.get("src_id") or 0):
+            sec["src_id"] = cfg.get("dmr", {}).get("src_id", 0)
+        sec["enabled"] = bool(own.get("enabled")) and bool(cfg.get("dmr", {}).get("enabled"))
+        self.section = sec
+
+    @property
+    def configured(self) -> bool:
+        return int(self.section.get("tg_rx") or 0) > 0 and int(self.section.get("tg_tx") or 0) > 0
+
+    def matches(self, slot: int, dst: int) -> bool:
+        return self.configured and slot == int(self.section["slot"]) and dst == int(self.section["tg_rx"])
+
+    async def start(self) -> None:
+        if not self.enabled:
+            self.set_state(False, "deaktiviert")
+            return
+        if not self.configured:
+            self.set_state(False, "keine Talkgroup", "Admin → Raum 2 → DMR: Talkgroup eintragen")
+            return
+        self.spawn(self._watchdog())
+        self.link_changed()
+
+    async def stop(self) -> None:
+        await Port.stop(self)
+
+    def link_changed(self) -> None:
+        if not self.enabled or not self.configured:
+            return
+        if self.rx and self.link.login_state != "connected":
+            self._rx_finish()
+        s = self.section
+        if self.link.login_state == "connected":
+            self.set_state(True, "online", f"{self.tg_label(int(s['tg_rx']))} · TS{s['slot']}")
+        else:
+            self.set_state(False, self.link.state, "Verbindung von Raum 1")
+
+    def set_state(self, online: bool, state: str, detail: str = "") -> None:
+        Port.set_state(self, online, state, detail)
+
+    def extra_info(self) -> dict:
+        info = super().extra_info()
+        info.update(login=self.link.login_state, since=self.link.connected_since if self.link.login_state == "connected" else None,
+                    stats=self.link.stats, follows="dmr")
+        return info

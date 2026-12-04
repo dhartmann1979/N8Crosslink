@@ -49,7 +49,7 @@ import re
 import secrets
 import threading
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Optional
 
 VERSION = "1.0.0"
 FEED_KEY = "emergency"

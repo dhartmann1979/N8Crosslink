@@ -17,6 +17,13 @@ Schleifenschutz
 Es gibt immer nur eine aktive Quelle. Solange sie spricht, wird alles, was auf
 den Zielnetzen ankommt, verworfen (und als "blockiert" protokolliert). Nach dem
 Ende bleibt jedes Zielnetz noch ``hang_time_ms`` lang für Empfang gesperrt.
+
+Räume (ab 1.38.0)
+-----------------
+Raum 1 ist FRN ⇄ DMR (Haupt-TG) ⇄ Zello. Raum 2 ist ein zweiter FRN-Raum mit eigener FRN-Anmeldung (``frn2``)
+⇄ eine eigene DMR-Talkgroup (``dmr2``) über dieselbe DMR-Verbindung. Jeder Raum hat seine eigene aktive Quelle –
+beide Räume können gleichzeitig laufen. Nur DMR ist gemeinsam (ein Vocoder, eine Verbindung): solange eine
+Talkgroup sendet oder empfängt, ist DMR für den anderen Raum belegt.
 """
 from __future__ import annotations
 
@@ -30,7 +37,18 @@ from .audio.dsp import SpectrumMeter, level_dbfs
 
 log = logging.getLogger("router")
 
-PORT_LABELS = {"frn": "FRN", "dmr": "DMR", "zello": "Zello"}
+PORT_LABELS = {"frn": "FRN", "dmr": "DMR", "zello": "Zello", "frn2": "FRN 2", "dmr2": "DMR 2"}
+# Raum je Netz: Raum 1 = FRN · DMR (Haupt-TG) · Zello, Raum 2 = FRN-Raum 2 · DMR-TG 2
+ROOMS = {"frn": 1, "dmr": 1, "zello": 1, "frn2": 2, "dmr2": 2}
+
+
+def room_of(key: str) -> int:
+    return ROOMS.get(key, 1)
+
+
+def net_of(key: str) -> str:
+    """Art des Netzes: „frn2“ -> „frn“, „dmr2“ -> „dmr“ (Klangaufbereitung, Avatare, Ansage)."""
+    return key[:-1] if key in ("frn2", "dmr2") else key
 
 
 @dataclass
@@ -49,6 +67,7 @@ class Talker:
     def to_dict(self) -> dict:
         d = asdict(self)
         d["label"] = PORT_LABELS.get(self.source, self.source)
+        d["room"] = room_of(self.source)
         return d
 
 
@@ -82,6 +101,11 @@ class Port:
     @property
     def enabled(self) -> bool:
         return bool(self.section.get("enabled", False))
+
+    @property
+    def link_port(self) -> "Port":
+        """Port mit der eigenen Verbindung (Raum 2 auf DMR nutzt die DMR-Verbindung von Raum 1)."""
+        return getattr(self, "link", self)
 
     async def start(self) -> None:  # pragma: no cover - überschrieben
         pass
@@ -172,7 +196,7 @@ class Router:
         self.announcer = Announcer()
         self.feeds: dict[str, Feed] = {}         # Ziele mit Ansage im laufenden Durchgang
         self.draining: dict[str, Feed] = {}      # Ansage-Ziele, die nach dem Durchgang noch ausspielen
-        self.active: Session | None = None
+        self.sessions: dict[int, Session] = {}     # aktive Quelle je Raum (1 = Hauptraum, 2 = Raum 2)
         self.guard_until: dict[str, float] = {}
         self.blocked: dict[str, tuple[int, float]] = {}
         self.listeners: set[asyncio.Queue] = set()
@@ -193,9 +217,41 @@ class Router:
         a = self.cfg.get("audio") or {}
         self.dsp = {(n, d): chain_from(a, n, d) for n in ("frn", "dmr", "zello") for d in ("in", "out")}
 
-    def _chain(self, net: str, direction: str):  # noqa: ANN202
-        c = self.dsp.get((net, direction))
+    def _chain(self, key: str, direction: str):  # noqa: ANN202
+        if (key, direction) not in self.dsp and key in ("frn2", "dmr2"):
+            # Raum 2: eigene Regler-Instanz (eigener Zustand), Einstellungen wie das Netz in Raum 1
+            from .audio.agc import chain_from
+            self.dsp[(key, direction)] = chain_from(self.cfg.get("audio") or {}, net_of(key), direction)
+        c = self.dsp.get((key, direction))
         return c if c else None
+
+    # ------------------------------------------------------------ aktive Durchgänge
+    @property
+    def active(self) -> Session | None:
+        """Der Durchgang, den Live-Anzeige, Spektrum und Mithören zeigen: Raum 1 hat Vorrang, sonst Raum 2."""
+        return self.sessions.get(1) or self.sessions.get(2)
+
+    @active.setter
+    def active(self, value: Session | None) -> None:
+        if value is None:
+            self.sessions.clear()
+        else:
+            self.sessions[room_of(value.source.key)] = value
+
+    def session_of(self, port: Port) -> Session | None:
+        return self.sessions.get(room_of(port.key))
+
+    def _dmr_busy_for(self, port: Port) -> str | None:
+        """DMR gibt es nur einmal (eine Verbindung, ein Vocoder): belegt die andere Talkgroup DMR gerade?"""
+        if net_of(port.key) != "dmr":
+            return None
+        for k, p in self.ports.items():
+            if p is port or net_of(k) != "dmr":
+                continue
+            s = self.sessions.get(room_of(k))
+            if p.tx_talker is not None or (s is not None and (s.source is p or p in s.targets)):
+                return f"DMR belegt durch Raum {room_of(k)}"
+        return None
 
     # ------------------------------------------------------------ Konfiguration
     @property
@@ -222,6 +278,11 @@ class Router:
             if q.qsize() < limit:
                 q.put_nowait(msg)
 
+    @staticmethod
+    def _session_info(s: Session | None) -> dict | None:
+        return None if not s else {"source": s.source.key, "talker": s.talker.to_dict(), "since": s.started,
+                                   "targets": [t.key for t in s.targets], "room": room_of(s.source.key)}
+
     def snapshot(self) -> dict:
         s = self.active
         return {
@@ -230,10 +291,8 @@ class Router:
             "uptime": time.time() - self.started,
             "ports": {k: p.info() for k, p in self.ports.items()},
             "vocoder": self.vocoder.status() if self.vocoder else None,
-            "active": None if not s else {
-                "source": s.source.key, "talker": s.talker.to_dict(), "since": s.started,
-                "targets": [t.key for t in s.targets],
-            },
+            "active": self._session_info(s),
+            "sessions": {str(k): self._session_info(v) for k, v in self.sessions.items()},
             "routes": self.cfg["routes"],
             "update": {k: v for k, v in getattr(self, "updater").state.items() if k != "notes"}
                       if getattr(self, "updater", None) else None,
@@ -243,7 +302,7 @@ class Router:
         """Schickt Statusänderungen sofort, Pegel 5x pro Sekunde während einer Durchsage."""
         while True:
             try:
-                await asyncio.wait_for(self._dirty.wait(), timeout=0.2 if self.active else 2.0)
+                await asyncio.wait_for(self._dirty.wait(), timeout=0.2 if self.sessions else 2.0)
             except asyncio.TimeoutError:
                 pass
             self._dirty.clear()
@@ -255,10 +314,10 @@ class Router:
                 await asyncio.sleep(1)
 
     def _check_tot(self) -> None:
-        s = self.active
-        if s and time.time() - s.started > float(self.g.get("tot_s", 180)):
-            self.event("warn", f"Time-Out: {s.talker.short()} ({s.source.label}) nach {int(time.time()-s.started)} s getrennt")
-            self._finish(s, status="timeout")
+        for s in list(self.sessions.values()):
+            if time.time() - s.started > float(self.g.get("tot_s", 180)):
+                self.event("warn", f"Time-Out: {s.talker.short()} ({s.source.label}) nach {int(time.time()-s.started)} s getrennt")
+                self._finish(s, status="timeout")
 
     # ------------------------------------------------------------ RX-Schnittstelle
     def rx_begin(self, port: Port, talker: Talker) -> bool:
@@ -266,12 +325,23 @@ class Router:
         port.rx_active = True
         port.counters["rx"] += 1
         reason = None
-        if self.active is not None:
-            reason = f"belegt durch {self.active.talker.short()} ({self.active.source.label})"
+        room = room_of(port.key)
+        cur = self.sessions.get(room)
+        targets: list[Port] = []
+        if cur is not None:
+            reason = f"belegt durch {cur.talker.short()} ({cur.source.label})"
         elif port.tx_talker is not None:
             reason = "eigene Aussendung läuft noch"
         elif now < self.guard_until.get(port.key, 0):
             reason = "Sperrzeit nach eigener Aussendung"
+        else:
+            reason = self._dmr_busy_for(port)
+        if not reason:
+            cand = [p for k, p in self.ports.items()
+                    if k != port.key and room_of(k) == room and self.route_ok(port.key, k) and p.can_tx()]
+            targets = [p for p in cand if not self._dmr_busy_for(p)]
+            if cand and not targets:
+                reason = self._dmr_busy_for(cand[0]) or "kein Ziel frei"
         if reason:
             lh = self.db.lh_insert({"ts_start": now, "source": port.key, "name": talker.name,
                                     "callsign": talker.callsign, "detail": talker.detail,
@@ -280,17 +350,19 @@ class Router:
             self.event("warn", f"{talker.short()} auf {port.label} nicht übertragen – {reason}")
             self.notify()
             return False
-        targets = [p for k, p in self.ports.items()
-                   if k != port.key and self.route_ok(port.key, k) and p.can_tx()]
         lh = self.db.lh_insert({"ts_start": now, "source": port.key, "name": talker.name,
                                 "callsign": talker.callsign, "detail": talker.detail,
                                 "dmr_id": talker.dmr_id, "targets": [t.key for t in targets], "status": "live"})
         for c in [self._chain(port.key, "in")] + [self._chain(t.key, "out") for t in targets]:
             if c:
                 c.reset()
-        self.meter.reset()
-        self.active = Session(port, talker, targets, now, lh, now)
-        self.feeds = {}
+        show = self.active is None or room == 1
+        if show:
+            self.meter.reset()
+        sess = Session(port, talker, targets, now, lh, now)
+        self.sessions[room] = sess
+        for k in [k for k in self.feeds if room_of(k) == room]:
+            self.feeds.pop(k)
         for t in targets:
             old = self.draining.pop(t.key, None)
             if old is not None:
@@ -300,7 +372,7 @@ class Router:
                 t.tx_talker = talker
                 t.counters["tx"] += 1
                 t.tx_begin(talker)
-                if self.announcer.wanted(t.key, talker, self.g):
+                if self.announcer.wanted(net_of(t.key), talker, self.g):
                     fut = asyncio.ensure_future(self.announcer.pcm(talker, self.g))
                     self.feeds[t.key] = Feed(t, fut)
             except Exception as e:  # noqa: BLE001
@@ -308,14 +380,15 @@ class Router:
         dest = ", ".join(t.label for t in targets) or "– (kein Ziel online)"
         log.info("RX %s: %s -> %s", port.label, talker.short(), dest)
         self.broadcast({"type": "talk_start", "source": port.key, "talker": talker.to_dict(),
-                        "targets": [t.key for t in targets], "ts": now})
-        for q in list(self.audio_listeners):
-            q.put_nowait({"type": "start", "source": port.key, "talker": talker.to_dict()})
+                        "targets": [t.key for t in targets], "ts": now, "room": room})
+        if self.active is sess:
+            for q in list(self.audio_listeners):
+                q.put_nowait({"type": "start", "source": port.key, "talker": talker.to_dict()})
         self.notify()
         return True
 
     def rx_audio(self, port: Port, pcm: bytes) -> None:
-        s = self.active
+        s = self.session_of(port)
         cin = self._chain(port.key, "in") if s and s.source is port else None
         if cin:
             try:
@@ -328,10 +401,11 @@ class Router:
             return
         s.last_audio = time.time()
         s.frames += 1
-        self._meter(port, pcm, s.last_audio)
-        for q in list(self.audio_listeners):
-            if q.qsize() < 100:          # ~2 s Rückstau, danach verwerfen (langsamer Client)
-                q.put_nowait(pcm)
+        if self.active is s:             # Anzeige und Mithören: der gezeigte Durchgang (Raum 1 vor Raum 2)
+            self._meter(port, pcm, s.last_audio)
+            for q in list(self.audio_listeners):
+                if q.qsize() < 100:      # ~2 s Rückstau, danach verwerfen (langsamer Client)
+                    q.put_nowait(pcm)
         for t in s.targets:
             out = pcm
             cout = self._chain(t.key, "out")
@@ -376,7 +450,7 @@ class Router:
                            limit=60)          # langsamer Client: Anzeige auslassen, Status nie
 
     def rx_update_talker(self, port: Port, **kw) -> None:  # noqa: ANN003
-        s = self.active
+        s = self.session_of(port)
         if s and s.source is port:
             for k, v in kw.items():
                 setattr(s.talker, k, v)
@@ -390,7 +464,7 @@ class Router:
             lh, t0 = self.blocked.pop(port.key)
             self.db.lh_update(lh, ts_end=time.time(), duration=round(time.time() - t0, 1))
             self.notify()
-        s = self.active
+        s = self.session_of(port)
         if s and s.source is port:
             self._finish(s)
 
@@ -414,11 +488,20 @@ class Router:
             self.guard_until[t.key] = now + hang
         s.source.counters["rx_s"] += dur
         self.db.lh_update(s.lh_id, ts_end=now, duration=round(dur, 1), status=status)
-        self.active = None
-        for q in list(self.audio_listeners):
-            q.put_nowait({"type": "end"})
+        shown = self.active is s
+        room = room_of(s.source.key)
+        if self.sessions.get(room) is s:
+            del self.sessions[room]
+        if shown:
+            for q in list(self.audio_listeners):
+                q.put_nowait({"type": "end"})
+            nxt = self.active                  # läuft im anderen Raum noch etwas, zeigt die Anzeige jetzt das
+            if nxt is not None:
+                self.meter.reset()
+                for q in list(self.audio_listeners):
+                    q.put_nowait({"type": "start", "source": nxt.source.key, "talker": nxt.talker.to_dict()})
         self.broadcast({"type": "talk_end", "source": s.source.key, "talker": s.talker.to_dict(),
-                        "duration": round(dur, 1), "ts": now})
+                        "duration": round(dur, 1), "ts": now, "room": room})
         log.info("Ende %s: %s (%.1f s)", s.source.label, s.talker.short(), dur)
         self.notify()
 

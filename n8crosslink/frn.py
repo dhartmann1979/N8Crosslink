@@ -158,7 +158,7 @@ class FrnPort(Port):
         for g in new[:3]:
             self.errorlog_seen.add((g["kind"], g["id"], g["message"]))
             who = f"Client {g['id']}" + (f", {g['name']}" if g["name"] else "") if g["kind"] == "Client" else f"Server {g['id']}"
-            self.router.event("warn", f"FRN-Fehlerprotokoll ({reason}): {who} – {g['message']}"
+            self.router.event("warn", f"{self.label}-Fehlerprotokoll ({reason}): {who} – {g['message']}"
                                       + (f" ({g['count']}× seit {g['first'][11:16]})" if g["count"] > 1 else "")
                                       + (f" → {g['hint']}" if g["hint"] else "") + f" · {el.PAGE}")
         if not new and not recent:
@@ -200,7 +200,7 @@ class FrnPort(Port):
         if c and (not self.cluster or (c["master"], c["backup"]) != (self.cluster.get("master"), self.cluster.get("backup"))):
             m = f"{c['master'][0]}:{c['master'][1]}" if c.get("master") else "?"
             b = f"{c['backup'][0]}:{c['backup'][1]}" if c.get("backup") else "–"
-            self.router.event("info", f"FRN: Master & Backup erkannt – Master {m} (Priorität 1), Backup {b}")
+            self.router.event("info", f"{self.label}: Master & Backup erkannt – Master {m} (Priorität 1), Backup {b}")
         if c or not self.cluster:
             self.cluster = c
 
@@ -226,7 +226,7 @@ class FrnPort(Port):
                 self.router.notify()
                 if self.master_streak < 3:
                     continue
-                self.router.event("info", f"FRN: Master {host}:{port} ist wieder bereit – wechsle vom Backup zurück zum Master")
+                self.router.event("info", f"{self.label}: Master {host}:{port} ist wieder bereit – wechsle vom Backup zurück zum Master")
                 for _ in range(240):                    # höchstens 2 Minuten auf eine Pause warten
                     if not self.rx_active and not self.rx_accepted and self.tx_state == "idle":
                         break
@@ -242,7 +242,6 @@ class FrnPort(Port):
     async def _run(self) -> None:
         delay = 5
         while True:
-            s = self.section
             await self._detect_cluster()
             prim, sec = self.targets()
             host, port = sec if (self.using_backup and sec) else prim
@@ -259,17 +258,17 @@ class FrnPort(Port):
                 delay = 5
             except asyncio.IncompleteReadError:
                 if not self.return_to_master:
-                    self.router.event("warn", f"FRN: Server {host}:{port} hat die Verbindung getrennt")
+                    self.router.event("warn", f"{self.label}: Server {host}:{port} hat die Verbindung getrennt")
                     self.check_errorlog("Verbindung getrennt")
             except (OSError, asyncio.TimeoutError, ConnectionError) as e:
                 if not self.return_to_master:
-                    self.router.event("warn", f"FRN: Verbindung zu {host}:{port} fehlgeschlagen ({e or type(e).__name__})")
+                    self.router.event("warn", f"{self.label}: Verbindung zu {host}:{port} fehlgeschlagen ({e or type(e).__name__})")
                     self.check_errorlog("Verbindung fehlgeschlagen")
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001
                 log.exception("FRN-Fehler: %s", e)
-                self.router.event("warn", f"FRN: Fehler {e}")
+                self.router.event("warn", f"{self.label}: Fehler {e}")
             finally:
                 self._drop_connection()
             if self.return_to_master:                   # geplanter Wechsel: sofort zum Master
@@ -322,13 +321,13 @@ class FrnPort(Port):
         self.server_version = tags.get("SV", ver)
         self.net_info = re.sub(r"<[^>]+>", " ", tags.get("MT", "")).strip()[:300]
         if self.access in ("WRONG", "BLOCK", ""):
-            self.router.event("warn", f"FRN-Login abgelehnt ({self.access or resp[:60]}) – E-Mail/Passwort/Raum prüfen, "
+            self.router.event("warn", f"{self.label}-Login abgelehnt ({self.access or resp[:60]}) – E-Mail/Passwort/Raum prüfen, "
                                       "Grund steht im FRN-Fehlerprotokoll (Admin → FRN)")
             self.check_errorlog("Login abgelehnt")
             await asyncio.sleep(25)
             raise ConnectionError(f"Login {self.access or 'fehlgeschlagen'}")
         role = ("Master" if self.on_master() else "Backup") if self.cluster else ("Server" if not self.using_backup else "Backup-Server")
-        self.router.event("info", f"FRN verbunden mit Raum „{s['net']}“ ({self.access}) auf {role} {self.target[0]}:{self.target[1]}")
+        self.router.event("info", f"{self.label} verbunden mit Raum „{s['net']}“ ({self.access}) auf {role} {self.target[0]}:{self.target[1]}")
         self.set_state(True, "online", f"Raum {s['net']} · {role}")
         self.cmd("RX0")
         self.cmd("ST:0")
@@ -406,13 +405,13 @@ class FrnPort(Port):
         if kind == "nets":
             self.nets = lines
         elif kind == "text" and lines:
-            self.router.event("info", "FRN-Text: " + " | ".join(re.sub(r"<[^>]+>", " ", l) for l in lines)[:200])
+            self.router.event("info", f"{self.label}-Text: " + " | ".join(re.sub(r"<[^>]+>", " ", l) for l in lines)[:200])
 
     def _talker_for(self, index: int) -> Talker:
         c = self.clients[index - 1] if 0 < index <= len(self.clients) else {}
         cs = c.get("callsign", "") or f"#{index}"
         name = f"{cs} {c.get('name', '')}".strip()
-        return Talker(source="frn", name=name, callsign=cs, city=c.get("city", ""),
+        return Talker(source=self.key, name=name, callsign=cs, city=c.get("city", ""),
                       detail=f"Raum {self.section['net']}",
                       extra={"band": c.get("band", ""), "country": c.get("country", "")})
 
@@ -518,7 +517,7 @@ class FrnPort(Port):
 
     def _tx_give_up(self, gen: int) -> None:
         if self.tx_state == "waiting" and gen == self.tx_gen:
-            self.router.event("warn", "FRN: keine Sendefreigabe vom Server (Raum belegt?) – Durchsage verworfen")
+            self.router.event("warn", f"{self.label}: keine Sendefreigabe vom Server (Raum belegt?) – Durchsage verworfen")
             self._tx_close()
 
     def _tx_close(self) -> None:
@@ -538,3 +537,16 @@ class FrnPort(Port):
                     "master": "{}:{}".format(*self.cluster["master"]) if self.cluster.get("master") else "",
                     "backup": "{}:{}".format(*self.cluster["backup"]) if self.cluster.get("backup") else "",
                     "on": "master" if self.on_master() else "backup", "check": self.master_check}}
+
+
+class Frn2Port(FrnPort):
+    """🚪 Raum 2 (ab 1.38.0): zweite FRN-Anmeldung mit eigenem Konto, Server und Raum – Einstellungen in ``frn2``.
+    Spricht nur mit der DMR-Talkgroup von Raum 2 (``dmr2``), nie mit Raum 1."""
+    key = "frn2"
+    label = "FRN 2"
+
+    async def start(self) -> None:
+        if self.enabled and not str(self.section.get("net") or "").strip():
+            self.set_state(False, "kein Raum", "Admin → Raum 2 → FRN: Raum wählen")
+            return
+        await super().start()

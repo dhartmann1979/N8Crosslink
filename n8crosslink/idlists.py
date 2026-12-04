@@ -204,9 +204,10 @@ class IdLists:
                            u.get("city") or "", u.get("country") or "")
                     self.db.userdb_upsert(row)
                     name = f"{row[1]} {row[2]}".strip()
-                    dmr = self.router.ports.get("dmr")
-                    if dmr is not None:
-                        dmr.on_lookup_result(dmr_id, name, row[1], row[3])
+                    for key in ("dmr", "dmr2"):      # Raum 1 und Raum 2
+                        dmr = self.router.ports.get(key)
+                        if dmr is not None:
+                            dmr.on_lookup_result(dmr_id, name, row[1], row[3])
                     if d.get("reg"):
                         self.db.frid_add(dmr_id)
             except Exception as e:  # noqa: BLE001

@@ -58,6 +58,8 @@ DEFAULTS: dict = {
         "frn_dmr": True, "frn_zello": True,
         "dmr_frn": True, "dmr_zello": True,
         "zello_frn": True, "zello_dmr": True,
+        # Raum 2 (ab 1.38.0): eigener FRN-Raum ⇄ eigene DMR-Talkgroup – bleibt immer unter sich
+        "frn2_dmr2": True, "dmr2_frn2": True,
     },
     "frn": {
         "enabled": True,
@@ -77,6 +79,34 @@ DEFAULTS: dict = {
         "text_targets": "",         # leer = Text öffentlich an alle; sonst nur privat an diese Rufzeichen (Komma-Liste)
         "sysman_server": "sysman.freeradionetwork.eu",   # System Manager für „Passwort anfordern“
         "sysman_port": 10025,
+        "rx_gain_db": 0.0, "tx_gain_db": 0.0,
+    },
+    # 🚪 Raum 2 (ab 1.38.0): zweite FRN-Anmeldung (eigenes Konto, eigener Server und Raum) – z. B. der FRN-Parrot
+    "frn2": {
+        "enabled": False,
+        "server": "frn.auf-der-nachtschicht.de", "port": 10024,
+        "backup_server": "", "backup_port": 10024,
+        "cluster_auto": True,
+        "email": "", "password": "",
+        "callsign": "N8XLINK", "op_name": "Crosslink Raum 2",
+        "client_type": 0,
+        "band": "Crosslink",
+        "description": "N8 Crosslink Raum 2",
+        "country": "Germany", "city": "Minden - JO42",
+        "net": "",
+        "version": "2014003",
+        "rx_timeout_ms": 1000,
+        "text_messages": False,
+        "text_targets": "",
+        "sysman_server": "sysman.freeradionetwork.eu",
+        "sysman_port": 10025,
+        "rx_gain_db": 0.0, "tx_gain_db": 0.0,
+    },
+    # Raum 2 auf DMR: eigene Talkgroup über dieselbe DMR-Verbindung (Server, Peer-ID, Passwort, Color Code wie Raum 1)
+    "dmr2": {
+        "enabled": False,
+        "slot": 2, "tg_rx": 0, "tg_tx": 0,   # 0 = nicht eingerichtet – Raum 2 braucht eine eigene Talkgroup
+        "src_id": 0,                # Quell-ID für Sendungen in die TG von Raum 2 (0 = wie Raum 1)
         "rx_gain_db": 0.0, "tx_gain_db": 0.0,
     },
     "dmr": {
@@ -151,7 +181,7 @@ DEFAULTS: dict = {
 DEFAULT_USER = "n8schicht"
 DEFAULT_PASSWORD = "n8schicht"
 
-SECRET_KEYS = {("frn", "password"), ("dmr", "password"), ("zello", "password"),
+SECRET_KEYS = {("frn", "password"), ("frn2", "password"), ("dmr", "password"), ("zello", "password"),
                ("zello", "auth_token"), ("zello", "private_key"), ("general", "portal_feed_key")}
 
 

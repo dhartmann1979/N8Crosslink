@@ -12,8 +12,8 @@ from . import __version__
 from .avatars import AvatarStore
 from .core import Router
 from .db import Database
-from .dmr.port import DmrPort
-from .frn import FrnPort
+from .dmr.port import Dmr2Port, DmrPort
+from .frn import Frn2Port, FrnPort
 from .idlists import IdLists
 from .n8_crash import CrashWatch
 from .system import System
@@ -88,10 +88,14 @@ class Bridge:
         r.guard_until.clear()
         self.vocoder = Vocoder(self.cfg["vocoder"])
         r.vocoder = self.vocoder
+        dmr = DmrPort(r, self.cfg, self.vocoder)
         r.ports = {
             "frn": FrnPort(r, self.cfg),
-            "dmr": DmrPort(r, self.cfg, self.vocoder),
+            "dmr": dmr,
             "zello": ZelloPort(r, self.cfg),
+            # 🚪 Raum 2: zweiter FRN-Raum (eigene Anmeldung) ⇄ eigene DMR-Talkgroup über dieselbe DMR-Verbindung
+            "frn2": Frn2Port(r, self.cfg),
+            "dmr2": Dmr2Port(r, self.cfg, self.vocoder, link=dmr),
         }
         if self.cfg["dmr"].get("enabled"):
             await self.vocoder.start()
@@ -106,8 +110,8 @@ class Bridge:
 
     async def stop(self) -> None:
         r = self.router
-        if r.active:
-            r._finish(r.active, status="restart")
+        for s in list(r.sessions.values()):
+            r._finish(s, status="restart")
         for p in r.ports.values():
             await p.stop()
         if self.vocoder:
@@ -127,8 +131,9 @@ class Bridge:
         p.wd_restarts += 1
         p.last_wd_reason = reason
         self.router.event("warn", f"Watchdog: {p.label} wird neu aufgebaut ({reason})")
-        if self.router.active and (self.router.active.source is p):
-            self.router._finish(self.router.active, status="watchdog")
+        s = self.router.session_of(p)
+        if s and s.source is p:
+            self.router._finish(s, status="watchdog")
         await p.stop()
         p.offline_since = __import__("time").time()
         await p.start()
@@ -143,7 +148,7 @@ class Bridge:
             limit = float(self.cfg["general"].get("watchdog_offline_s", 120))
             try:
                 for key, p in list(self.router.ports.items()):
-                    if not p.enabled:
+                    if not p.enabled or p.link_port is not p:   # Raum 2 auf DMR hängt an der Verbindung von Raum 1
                         continue
                     t = p.main_task
                     if t is not None and t.done():

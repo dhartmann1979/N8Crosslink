@@ -277,11 +277,11 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
 
     def _icon_host(net: str) -> str:
         c = bridge.cfg
-        if net == "frn":
-            p = bridge.router.ports.get("frn") if getattr(bridge, "router", None) else None
+        if net in ("frn", "frn2"):
+            p = bridge.router.ports.get(net) if getattr(bridge, "router", None) else None
             t = getattr(p, "target", ("", 0)) if p else ("", 0)
-            return (t[0] if t and t[0] else c.get("frn", {}).get("server", "")) or ""
-        if net == "dmr":
+            return (t[0] if t and t[0] else c.get(net, {}).get("server", "")) or ""
+        if net in ("dmr", "dmr2"):
             return c.get("dmr", {}).get("host", "") or ""
         if net == "zello":
             try:
@@ -292,7 +292,7 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
 
     @app.get("/api/neticon/{net}")
     async def neticon(net: str) -> Response:
-        if net not in ("frn", "dmr", "zello"):
+        if net not in ("frn", "dmr", "zello", "frn2", "dmr2"):
             raise HTTPException(404)
         host = _icon_host(net)
         if not host:
@@ -406,7 +406,8 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
         return {"title": g.get("title"), "server_name": sn if sees_all(request) else public.text(sn), "announcement": g.get("announcement"),
                 "nets": [k for k, _ in NET_LABELS if (cfg.get(k) or {}).get("enabled")], "nets_label": nets_label(cfg),
                 "links": g.get("links", []), "net_links": netlinks.items(n8feed.is_local(request.client.host if request.client else "")),
-                "version": __version__, "routes": bridge.cfg["routes"]}
+                "version": __version__, "routes": bridge.cfg["routes"],
+                "room2": bool((cfg.get("frn2") or {}).get("enabled") or (cfg.get("dmr2") or {}).get("enabled"))}
 
     # ------------------------------------------------------------ 📰 Portal-Feed für den adn-frn-server (n8feed.py)
     feed_replay = n8feed.Replay()
@@ -491,6 +492,7 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
 
     @app.get("/api/avatar/{source}/{key}")
     async def avatar(source: str, key: str) -> Response:
+        source = {"frn2": "frn", "dmr2": "dmr"}.get(source, source)      # Raum 2: dieselben Avatare
         if source not in ("dmr", "frn", "zello"):
             raise HTTPException(404)
         res = await bridge.avatars.get(source, key)
@@ -576,7 +578,7 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
         bridge.cfg.setdefault("audio", {}).update(new.get("audio", {}))
         bridge.router.reload_audio()
         bridge.router.notify()
-        restart = any(s in data for s in ("frn", "dmr", "zello", "vocoder"))
+        restart = any(s in data for s in ("frn", "dmr", "zello", "vocoder", "frn2", "dmr2"))
         return {"ok": True, "restart_required": restart}
 
 
@@ -845,7 +847,7 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
         if host not in ("127.0.0.1", "::1") or any(h in request.headers for h in ("x-forwarded-for", "x-real-ip", "forwarded", "via")):
             raise HTTPException(403, "local only")
         items = {"web": {"ok": True}}
-        for key in ("frn", "dmr", "zello"):
+        for key in ("frn", "dmr", "zello", "frn2", "dmr2"):
             p = bridge.router.ports.get(key)
             if p is None or not p.enabled:
                 items[key] = {"ok": True, "off": True}
@@ -1044,20 +1046,32 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
 
     # ---- FRN: öffentliches Fehlerprotokoll von freeradionetwork.de (Grund für abgelehnte Anmeldungen)
     @app.get("/api/admin/frn/rooms")
-    async def frn_rooms(server: str = "", port: int = 0, _: str = Depends(require_admin)) -> dict:
-        """Räume des FRN-Servers für das Auswahlmenü (live, Dashboard oder kurze Anmeldung)."""
+    async def frn_rooms(server: str = "", port: int = 0, room: int = 1, _: str = Depends(require_admin)) -> dict:
+        """Räume des FRN-Servers für das Auswahlmenü (live, Dashboard oder kurze Anmeldung) – ``room=2`` für Raum 2."""
         from .. import frn_rooms
-        s = db.load_config()["frn"]
+        sec = "frn2" if room == 2 else "frn"
+        s = db.load_config()[sec]
         host = (server or s.get("server") or "").strip()
         if len(host) > 253 or not re.fullmatch(r"[A-Za-z0-9.\-]+", host or "-"):
             raise HTTPException(400, "Ungültiger Servername")
-        return await frn_rooms.rooms(host, int(port or s.get("port") or 10024), s, bridge.router.ports.get("frn"))
+        fp = bridge.router.ports.get(sec)
+        main = bridge.router.ports.get("frn")
+        if sec == "frn2" and not getattr(fp, "online", False) and getattr(main, "online", False) and getattr(main, "nets", None) \
+                and str(getattr(main, "target", ("",))[0]).lower() == host.lower():
+            fp = main                          # Raum 2 noch offline: Raumliste aus der Verbindung von Raum 1 (gleicher Server)
+        return await frn_rooms.rooms(host, int(port or s.get("port") or 10024), s, fp)
 
     @app.get("/api/admin/frn/errorlog")
     async def frn_errorlog(force: bool = False, _: str = Depends(require_admin)) -> dict:
         from .. import frn_errorlog as el
-        s = db.load_config()["frn"]
+        c = db.load_config()
+        s = c["frn"]
         cs, hosts = [s.get("callsign", "")], [s.get("server", ""), s.get("backup_server", "")]
+        s2 = c.get("frn2") or {}
+        if s2.get("enabled"):                  # Raum 2: zweites Konto und Server mit abfragen
+            cs += [s2.get("callsign", "")]
+            hosts += [s2.get("server", ""), s2.get("backup_server", "")]
+        cs, hosts = list(dict.fromkeys(cs)), list(dict.fromkeys(hosts))
         entries, err = await el.fetch(force=force)
         mine = el.relevant(entries, cs, hosts)
         seen = {(e["ts"], e["kind"], e["id"]) for e in mine}
@@ -1075,7 +1089,7 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
         if time.time() - last_frn_req["t"] < 60:
             return {"ok": False, "title": "Bitte warten",
                     "message": f"Eine Anforderung ist erst vor {int(time.time() - last_frn_req['t'])} s gelaufen – bitte eine Minute warten."}
-        v = dict(db.load_config()["frn"])
+        v = dict(db.load_config()["frn2" if str(data.get("room")) == "2" else "frn"])
         v.update({k: str(val) for k, val in data.items() if k in v and val not in (None, "")})
         last_frn_req["t"] = time.time()
         ok, title, msg = await request_password(v)

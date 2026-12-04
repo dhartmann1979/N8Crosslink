@@ -29,6 +29,7 @@ from n8crosslink.dmr import burst as B  # noqa: E402
 from n8crosslink.dmr import fec  # noqa: E402
 
 FRN_PORT, HB_PORT, VOC_PORT, ZELLO_PORT = 20024, 62099, 2479, 8799
+FRN2_PORT = 20034              # Raum 2: zweiter FRN-Server (z. B. mit dem Parrot)
 RESULTS: list[tuple[str, bool, str]] = []
 
 
@@ -243,8 +244,10 @@ class FakeFRN:
                         body = f"{len(self.CLIENTS)}\r\n" + "\r\n".join(self.CLIENTS) + "\r\n"
                         writer.write(bytes([3, 0, 0]) + body.encode())
                         writer.write(bytes([5]) + b"4\r\nTest\r\nKrabbelgruppe\r\nLagerfeuer\r\nTechsupport\r\n")   # Raumliste
-                    else:
-                        await asyncio.sleep(0.05)
+                    elif time.time() - getattr(self, "idle_at", 0) > 0.05:
+                        # höchstens alle 50 ms antworten, ohne zu warten – sonst stauen sich die P-Abfragen
+                        # (die Bridge fragt nach jedem Sprachpaket nach) und Befehle wie TX0 kämen Sekunden später an
+                        self.idle_at = time.time()
                         writer.write(b"\x00")
                 elif line == "TX0":
                     self.tx_req += 1
@@ -272,6 +275,12 @@ class FakeFRN:
             self.writer.write(bytes([2, 0, index]) + enc.encode_packet(pcm))
             await self.writer.drain()
             await asyncio.sleep(0.2)
+
+
+class FakeFRN2(FakeFRN):
+    """Raum 2: eigener FRN-Server mit dem Parrot."""
+    CLIENTS = ["<S>0</S><M>0</M><NN>Germany</NN><CT>Server</CT><BC>Parrot</BC><CL>0</CL><ON>PARROT, FRN Parrot</ON><ID>21</ID><DS></DS>",
+               "<S>0</S><M>0</M><NN>Germany</NN><CT>Minden - JO42</CT><BC>Crosslink</BC><CL>0</CL><ON>N8XLINK, Crosslink Raum 2</ON><ID>22</ID><DS></DS>"]
 
 
 # ---------------------------------------------------------------------------- Fake-System-Manager
@@ -400,6 +409,8 @@ async def main() -> int:
     await loop.create_datagram_endpoint(lambda: hb, local_addr=("127.0.0.1", HB_PORT))
     frn = FakeFRN()
     await asyncio.start_server(frn.handle, "127.0.0.1", FRN_PORT)
+    frn2 = FakeFRN2()
+    await asyncio.start_server(frn2.handle, "127.0.0.1", FRN2_PORT)
     zel = FakeZello()
     app = web.Application()
     app.router.add_get("/ws", zel.handler)
@@ -415,6 +426,10 @@ async def main() -> int:
     db.save_section("dmr", {"host": "127.0.0.1", "port": HB_PORT, "password": FakeHB.PASS, "peer_id": 262000199,
                             "src_id": 2620099, "tg_rx": 262, "tg_tx": 26299, "slot": 2, "options": "TS2=262",
                             "userdb_url": "", "userdb_fallback_url": ""})
+    # 🚪 Raum 2: eigene FRN-Anmeldung (Raum „Parrot“) ⇄ DMR-TG 9990 auf TS1 über dieselbe DMR-Verbindung
+    db.save_section("frn2", {"enabled": True, "server": "127.0.0.1", "port": FRN2_PORT, "email": "zwei@example.org", "password": "y",
+                             "net": "Parrot", "cluster_auto": False})
+    db.save_section("dmr2", {"enabled": True, "slot": 1, "tg_rx": 9990, "tg_tx": 9990, "src_id": 2620098})
     db.save_section("zello", {"enabled": True, "server": f"ws://127.0.0.1:{ZELLO_PORT}/ws", "channel": "N8test",
                               "username": "n8bridge", "password": "pw", "auth_mode": "none"})
     # N8X_SIM_VOCODER=n8vocoder: echter N8schicht-Vocoder statt Fake-AMBEserver
@@ -444,7 +459,7 @@ async def main() -> int:
 
     print("\n▶ Verbindungsaufbau")
     for _ in range(60):
-        if all(p.online for p in r.ports.values()):
+        if all(p.online for p in r.ports.values() if p.enabled):
             break
         await asyncio.sleep(0.1)
     for k, p in r.ports.items():
@@ -568,6 +583,78 @@ async def main() -> int:
           ", ".join(f"{x['packets']} Pakete" for x in new))
     check("Bridge danach frei (E)", r.active is None and all(p.tx_talker is None for p in r.ports.values()))
 
+    # ---------------- F: Raum 2 – zweiter FRN-Raum ⇄ eigene DMR-Talkgroup
+    print("\n▶ F: Raum 2 – FRN-Raum „Parrot“ (eigene Anmeldung) ⇄ DMR-TG 9990 (TS1)")
+    check("Raum 2: eigene FRN-Anmeldung", len(frn2.logins) >= 1 and "<EA>zwei@example.org</EA>" in frn2.logins[-1]
+          and "<NT>Parrot</NT>" in frn2.logins[-1] and "<EA>a@b.c</EA>" in frn.logins[-1], parse_tags(frn2.logins[-1]).get("NT", ""))
+    check("Raum 2: FRN 2 und DMR 2 online", r.ports["frn2"].online and r.ports["dmr2"].online,
+          f"{r.ports['frn2'].detail} · {r.ports['dmr2'].detail}")
+    await asyncio.sleep(1.0)
+    hb.rx.clear()
+    p1, z0 = frn.tx_pkts, len(zel.streams)
+    await frn2.talk(1, 2.4)
+    await asyncio.sleep(1.8)
+    a = analyse_dmr(hb.rx)
+    check("FRN 2 → DMR: TG 9990, TS1, Quell-ID von Raum 2", a["dst"] == {9990} and a["slot"] == {1} and a["src"] == {2620098}
+          and a["terms"] == 1, f"dst {a['dst']} TS {a['slot']} src {a['src']}, {a['voice']} Bursts")
+    check("FRN 2 → DMR: Talker Alias = Parrot", a["ta"] == "PARROT FRN Parrot", repr(a["ta"]))
+    check("Raum 1 bleibt still (kein FRN-1-, kein Zello-Durchgang)", frn.tx_pkts == p1 and len(zel.streams) == z0,
+          f"FRN 1 +{frn.tx_pkts - p1}, Zello +{len(zel.streams) - z0}")
+    lh = db.lh_recent(3)[0]
+    check("Last Heard: Quelle FRN 2 → DMR 2", lh["source"] == "frn2" and lh["targets"] == ["dmr2"] and lh["detail"] == "Raum Parrot",
+          f"{lh['source']} → {lh['targets']} ({lh['detail']})")
+
+    await asyncio.sleep(0.8)
+    p1, p2, z0 = frn.tx_pkts, frn2.tx_pkts, len(zel.streams)
+    await hb.send_stream(2621234, 9990, 1.5, "DO1TEST Test", slot=1)
+    await asyncio.sleep(1.6)
+    check("DMR TG 9990 → FRN 2 (Antwort für den Parrot)", frn2.tx_pkts - p2 >= 6, f"{frn2.tx_pkts - p2} Pakete à 200 ms")
+    check("DMR TG 9990 geht nicht in Raum 1", frn.tx_pkts == p1 and len(zel.streams) == z0)
+    lh = db.lh_recent(3)[0]
+    check("Last Heard: Quelle DMR 2 mit TG 9990", lh["source"] == "dmr2" and lh["targets"] == ["frn2"] and "TG 9990" in lh["detail"],
+          f"{lh['name']} · {lh['detail']}")
+
+    print("▶ F: Raum 1 belegt DMR – Raum 2 muss warten (eine DMR-Verbindung, ein Vocoder)")
+    await asyncio.sleep(0.8)
+    z0 = len(zel.streams)
+    t1 = asyncio.create_task(frn.talk(1, 2.0))
+    await asyncio.sleep(0.5)
+    await frn2.talk(1, 0.8)
+    await t1
+    await asyncio.sleep(2.0)
+    rows = db.lh_recent(4)
+    b2 = [x for x in rows if x["source"] == "frn2" and x["status"] == "blocked"]
+    ok1 = [x for x in rows if x["source"] == "frn" and x["status"] == "ok" and set(x["targets"]) == {"dmr", "zello"}]
+    check("FRN 2 blockiert, solange Raum 1 auf DMR sendet", bool(b2) and bool(ok1),
+          f"{len(b2)} blockiert, Raum 1: {ok1[0]['targets'] if ok1 else '–'}")
+    ev = [e["text"] for e in db.events(10)]
+    check("Grund im Ereignisprotokoll: „DMR belegt durch Raum 1“", any("DMR belegt durch Raum 1" in t for t in ev),
+          next((t for t in ev if "Raum 1" in t), "")[:90])
+
+    print("▶ F: Beide Räume gleichzeitig (Zello → FRN 1, während DMR TG 9990 → FRN 2)")
+    await asyncio.sleep(1.0)
+    r.cfg["routes"]["zello_dmr"] = False
+    p1, p2 = frn.tx_pkts, frn2.tx_pkts
+    both = {}
+
+    async def watch() -> None:
+        for _ in range(60):
+            if len(r.sessions) == 2:
+                both["seen"] = sorted(s.source.key for s in r.sessions.values())
+                return
+            await asyncio.sleep(0.05)
+    w = asyncio.create_task(watch())
+    await asyncio.gather(zel.talk("dj_zello", 1.5), hb.send_stream(2621234, 9990, 1.5, "DO1TEST Test", slot=1))
+    await w
+    await asyncio.sleep(1.8)
+    r.cfg["routes"]["zello_dmr"] = True
+    check("Zwei Durchgänge gleichzeitig (je Raum einer)", both.get("seen") == ["dmr2", "zello"], str(both.get("seen")))
+    check("FRN 1 und FRN 2 senden beide", frn.tx_pkts - p1 >= 6 and frn2.tx_pkts - p2 >= 6,
+          f"FRN 1 +{frn.tx_pkts - p1}, FRN 2 +{frn2.tx_pkts - p2} Pakete")
+    snap = r.snapshot()
+    check("Bridge danach frei (beide Räume)", not r.sessions and snap["active"] is None and snap["sessions"] == {}
+          and all(p.tx_talker is None for p in r.ports.values()))
+
     # ---------------- Avatare
     print("\n▶ Avatare (SQLite-Cache)")
     a1 = await bridge.avatars.get("dmr", "2621234")
@@ -604,6 +691,8 @@ async def main() -> int:
     await asyncio.sleep(3)
     check("DMR-Port vom Watchdog neu aufgebaut", r.ports["dmr"].wd_restarts >= 1 and r.ports["dmr"].online,
           f"Neuaufbauten {r.ports['dmr'].wd_restarts}, Grund: {r.ports['dmr'].last_wd_reason}")
+    check("Raum 2 auf DMR folgt der neuen Verbindung", r.ports["dmr2"].online and r.ports["dmr2"].wd_restarts == 0,
+          r.ports["dmr2"].detail)
     print("▶ Watchdog: Zello-Server weg -> nach Limit kompletter Neuaufbau")
     zr0 = r.ports["zello"].reconnects
     await zel.ws.close()

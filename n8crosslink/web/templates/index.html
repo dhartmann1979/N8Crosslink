@@ -78,6 +78,8 @@
       <span class="ss" id="ssFrn">FRN<span class="hdr-lbl" id="ssFrnLbl"></span></span>
       <span class="ss" id="ssDmr">DMR<span class="hdr-lbl" id="ssDmrLbl"></span></span>
       <span class="ss" id="ssZello">Zello<span class="hdr-lbl" id="ssZelloLbl"></span></span>
+      <span class="ss" id="ssFrn2" hidden title="Raum 2">FRN 2<span class="hdr-lbl" id="ssFrn2Lbl"></span></span>
+      <span class="ss" id="ssDmr2" hidden title="Raum 2">DMR 2<span class="hdr-lbl" id="ssDmr2Lbl"></span></span>
       <span class="ss" id="ssVoc">Vocoder<span class="hdr-lbl" id="ssVocLbl"></span></span>
       <span class="ss on" id="ssListen" hidden>🎧<span class="hdr-lbl">&nbsp;Mithören</span></span>
       <span class="ss-spacer"></span>
@@ -112,6 +114,8 @@
           <span class="led" id="ledFrn" title="FRN"><i></i>FRN</span>
           <span class="led" id="ledDmr" title="DMR"><i></i>DMR</span>
           <span class="led" id="ledZello" title="Zello"><i></i>ZELLO</span>
+          <span class="led" id="ledFrn2" title="FRN Raum 2" hidden><i></i>FRN 2</span>
+          <span class="led" id="ledDmr2" title="DMR Raum 2" hidden><i></i>DMR 2</span>
           <span class="led" id="ledVoc" title="Vocoder"><i></i>VOC</span>
         </div>
       </div>
@@ -169,6 +173,9 @@
 
     <h2 class="section-header collapsible" data-section="room"><span class="collapse-caret">▾</span>FRN-Raum <span class="count" id="roomCount"></span></h2>
     <div class="card" data-body="room"><div id="roomList"><div class="empty">Keine FRN-Verbindung.</div></div></div>
+
+    <h2 class="section-header collapsible room2-only" data-section="room2" hidden><span class="collapse-caret">▾</span>FRN-Raum 2 <span class="count" id="roomCount2"></span></h2>
+    <div class="card room2-only" data-body="room2" hidden><div id="roomList2"><div class="empty">Keine FRN-Verbindung.</div></div></div>
 
     <h2 class="section-header collapsible" data-section="ev"><span class="collapse-caret">▾</span>Ereignisse</h2>
     <div class="card" data-body="ev"><div class="ev-list" id="evList"><div class="empty">Noch keine Ereignisse.</div></div></div>

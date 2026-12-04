@@ -1,2 +1,2 @@
 """N8 Crosslink – FRN · DMR · Zello Bridge im Die-N8schicht-Design."""
-__version__ = "1.37.0"
+__version__ = "1.38.0"

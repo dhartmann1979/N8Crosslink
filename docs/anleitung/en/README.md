@@ -18,6 +18,7 @@ N8 Crosslink connects FRN, DMR and Zello into one common radio network. This gui
 8. [Update](#8-update)
 9. [Back up and start over](#9-back-up-and-start-over)
 10. [Encrypt the database](#10-encrypt-the-database)
+11. [Second room with its own talkgroup](#11-second-room-with-its-own-talkgroup)
 
 ## 1. Install
 
@@ -47,13 +48,13 @@ At the top right, **🌐 EN ▾** ① opens the language menu ② with nine lang
 
 <p align="center"><img src="../img/en/frn.webp" alt="Connect FRN" width="100%"></p>
 
-In the admin area under **📡 Operation → 📻 FRN** ① enter server, port, e-mail and FRN password ②. Choose the **room** from the list that is read directly from the FRN server. No FRN password yet? It can be requested from the SystemManager here.
+In the admin area under **1️⃣ Room 1 · main TG → 📻 FRN** ① enter server, port, e-mail and FRN password ②. Choose the **room** from the list that is read directly from the FRN server. No FRN password yet? It can be requested from the SystemManager here.
 
 ## 5. Connect DMR
 
 <p align="center"><img src="../img/en/dmr.webp" alt="Connect DMR" width="100%"></p>
 
-Under **📡 DMR** ① you find DMR server, peer ID, password and talkgroups ②. With HBlink4-FreeRadioID the password is your personal FreeRadioID password – with the server passphrase the bridge is only a guest and may not transmit on all talkgroups.
+Under **1️⃣ Room 1 · main TG → 📡 DMR** ① you find DMR server, peer ID, password and talkgroups ②. With HBlink4-FreeRadioID the password is your personal FreeRadioID password – with the server passphrase the bridge is only a guest and may not transmit on all talkgroups.
 
 ## 6. Set the routing
 
@@ -84,6 +85,15 @@ Under **🖥️ System → 💾 Backup & start over** ① create an encrypted ba
 <p align="center"><img src="../img/en/dbcrypt.webp" alt="Encrypt the database" width="100%"></p>
 
 Under **🖥️ System → 🛡️ Encryption** ① a superadmin starts the assistant ②: generate a salt (or use your own phrase), write it down, type it again, confirm with the superadmin password. The service restarts and encrypts the database with SQLCipher (AES-256). **The salt is stored nowhere** – keep it safe. Below you see how each connection to the other N8 systems is protected. On a new installation the installer asks right away.
+
+
+## 11. Second room with its own talkgroup
+
+<p align="center"><img src="../img/en/room2.webp" alt="Second room with its own talkgroup" width="100%"></p>
+
+Under **2️⃣ Room 2 · own TG** ① you link a **second FRN room with its own FRN login** to a **second DMR talkgroup** ② – in addition to the main TG. Room 2 stays on its own (nothing goes to room 1 or Zello); DMR uses the same connection, so one room waits while the other one is talking on DMR.
+
+**Example FRN parrot:** in **📻 FRN room 2** enter a separate FRN account and choose the room “Parrot”, in **📡 DMR talkgroup 2** enter e.g. TG **9990**, restart the bridge. Talk on TG 9990 – the parrot plays you back, and the dashboard shows the whole path (DMR 2 → FRN 2 → DMR 2) with level and spectrum.
 
 ---
 

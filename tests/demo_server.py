@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Demo: Simulierte Netze + echtes Dashboard (für Screenshots und Oberflächentests).
 
-  python3 tests/demo_server.py [--port 8098]
+  python3 tests/demo_server.py [--port 8098] [--room2]
+
+--room2: zusätzlich 🚪 Raum 2 – FRN-Raum „Parrot“ (eigene Anmeldung) ⇄ DMR-TG 9990, der Parrot spielt jeden Durchgang zurück
 
 Superadmin der Demo: demo / demo12345
 """
@@ -58,7 +60,13 @@ async def demo_avatar(request):  # noqa: ANN001, ANN201
     return web.Response(body=b.getvalue(), content_type="image/png")
 
 
-async def main(port: int) -> None:
+PARROT_ROOM = [
+    "<S>0</S><M>0</M><NN>Germany</NN><CT>Server</CT><BC>Parrot</BC><CL>0</CL><ON>PARROT, FRN Parrot</ON><ID>31</ID><DS></DS>",
+    "<S>0</S><M>0</M><NN>Germany</NN><CT>Minden - JO42</CT><BC>Crosslink</BC><CL>0</CL><ON>N8XLINK, Crosslink Raum 2</ON><ID>32</ID><DS></DS>",
+]
+
+
+async def main(port: int, room2: bool = False) -> None:
     from aiohttp import web
     loop = asyncio.get_running_loop()
     sim.load_speech(os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio"))
@@ -71,6 +79,10 @@ async def main(port: int) -> None:
     sm = sim.FakeSysman()
     await asyncio.start_server(sm.handle, "127.0.0.1", 20025)
     await asyncio.start_server(frn.handle, "127.0.0.1", sim.FRN_PORT)
+    frn2 = sim.FakeFRN2()
+    frn2.CLIENTS = PARROT_ROOM
+    if room2:
+        await asyncio.start_server(frn2.handle, "127.0.0.1", sim.FRN2_PORT)
     zel = sim.FakeZello()
     app = web.Application()
     app.router.add_get("/ws", zel.handler)
@@ -88,6 +100,11 @@ async def main(port: int) -> None:
                             "src_id": 2620001, "tg_rx": 262, "tg_tx": 262, "userdb_url": "", "userdb_fallback_url": ""})
     db.save_section("zello", {"enabled": True, "server": f"ws://127.0.0.1:{sim.ZELLO_PORT}/ws", "channel": "N8schicht",
                               "username": "n8crosslink", "password": "pw", "auth_mode": "none"})
+    if room2:   # 🚪 Raum 2: zweite FRN-Anmeldung im Raum „Parrot“ ⇄ DMR-TG 9990 (TS1)
+        db.save_section("frn2", {"enabled": True, "server": "127.0.0.1", "port": sim.FRN2_PORT, "email": "parrot@die-n8schicht.de",
+                                 "password": "x", "net": "Parrot", "callsign": "N8XLINK", "op_name": "Crosslink Raum 2", "cluster_auto": False,
+                                 "sysman_server": "127.0.0.1", "sysman_port": 20025})
+        db.save_section("dmr2", {"enabled": True, "slot": 1, "tg_rx": 9990, "tg_tx": 9990})
     from n8crosslink.vocoder import find_n8vocoder_lib
     if find_n8vocoder_lib():   # N8X_AMBE_LIB=/pfad/libn8vocoder.so -> echter N8schicht-Vocoder
         db.save_section("vocoder", {"vocoder_mode": "n8vocoder"})
@@ -169,12 +186,19 @@ async def main(port: int) -> None:
                               "reason": reason, "source": src, "restarted": True, "log": cid + ".log"}, ensure_ascii=False) + "\n")
     server = uvicorn.Server(uvicorn.Config(create_app(bridge), host="127.0.0.1", port=port, log_level="warning"))
 
+    async def parrot() -> None:
+        """Raum 2: DMR TG 9990 spricht, der Parrot im FRN-Raum spielt es zurück."""
+        if room2:
+            await hb.send_stream(2625101, 9990, 2.4, "DB4NN Nina", slot=1); await asyncio.sleep(1.2)
+            await frn2.talk(1, 2.4); await asyncio.sleep(2)
+
     async def scenario() -> None:
         await asyncio.sleep(3)
         while True:
             await frn.talk(1, 3.0); await asyncio.sleep(2)
             await hb.send_stream(2621234, 262, 2.5, "DO1TEST Tobias"); await asyncio.sleep(2)
             await zel.talk("dj_nachtfalke", 2.5); await asyncio.sleep(2)
+            await parrot()
             await frn.talk(3, 2.2); await asyncio.sleep(2)
             await hb.send_stream(2625001, 262, 2.0, "DL9NS Sven"); await asyncio.sleep(random.uniform(2, 4))
     asyncio.create_task(scenario())
@@ -184,4 +208,6 @@ async def main(port: int) -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8098)
-    asyncio.run(main(ap.parse_args().port))
+    ap.add_argument("--room2", action="store_true", help="Raum 2 mit FRN-Parrot ⇄ DMR-TG 9990 zeigen")
+    a = ap.parse_args()
+    asyncio.run(main(a.port, a.room2))

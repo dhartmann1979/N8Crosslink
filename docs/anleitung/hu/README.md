@@ -18,6 +18,7 @@ Az N8 Crosslink az FRN-t, a DMR-t és a Zellót egy közös rádióhálózattá 
 8. [Frissítés](#8-frissítés)
 9. [Mentés és újrakezdés](#9-mentés-és-újrakezdés)
 10. [Az adatbázis titkosítása](#10-az-adatbázis-titkosítása)
+11. [Második szoba saját talkgrouppal](#11-második-szoba-saját-talkgrouppal)
 
 ## 1. Telepítés
 
@@ -47,13 +48,13 @@ Jobbra fent a **🌐 HU ▾** ① megnyitja a nyelvi menüt ② kilenc nyelvvel.
 
 <p align="center"><img src="../img/hu/frn.webp" alt="FRN csatlakoztatása" width="100%"></p>
 
-Az admin területen az **📡 Üzem → 📻 FRN** alatt ① adja meg a szervert, a portot, az e-mail-címet és az FRN-jelszót ②. A **szobát** a közvetlenül az FRN-szerverről beolvasott listából választhatja ki. Még nincs FRN-jelszava? Itt igényelhet a SystemManagertől.
+Az admin területen az **1️⃣ 1. szoba · fő TG → 📻 FRN** alatt ① adja meg a szervert, a portot, az e-mail-címet és az FRN-jelszót ②. A **szobát** a közvetlenül az FRN-szerverről beolvasott listából választhatja ki. Még nincs FRN-jelszava? Itt igényelhet a SystemManagertől.
 
 ## 5. DMR csatlakoztatása
 
 <p align="center"><img src="../img/hu/dmr.webp" alt="DMR csatlakoztatása" width="100%"></p>
 
-A **📡 DMR** alatt ① található a DMR-szerver, a peer ID, a jelszó és a talkgroupok ②. HBlink4-FreeRadioID esetén a jelszó az Ön személyes FreeRadioID-jelszava – a szerver passphrase-ével a híd csak vendég, és nem adhat minden talkgroupon.
+Az **1️⃣ 1. szoba · fő TG → 📡 DMR** alatt ① található a DMR-szerver, a peer ID, a jelszó és a talkgroupok ②. HBlink4-FreeRadioID esetén a jelszó az Ön személyes FreeRadioID-jelszava – a szerver passphrase-ével a híd csak vendég, és nem adhat minden talkgroupon.
 
 ## 6. Útválasztás beállítása
 
@@ -84,6 +85,15 @@ A **🖥️ Rendszer → 💾 Mentés és újrakezdés** alatt ① titkosított 
 <p align="center"><img src="../img/en/dbcrypt.webp" alt="Az adatbázis titkosítása" width="100%"></p>
 
 A **🖥️ Rendszer → 🛡️ Titkosítás** alatt ① egy superadmin elindítja a varázslót ②: só generálása (vagy saját kifejezés), leírás, újbóli begépelés, megerősítés a superadmin jelszóval. A szolgáltatás újraindul, és SQLCipherrel (AES-256) titkosítja az adatbázist. **A sót sehol sem tároljuk** – őrizze biztonságban. Alatta látható, hogyan védett minden kapcsolat a többi N8-rendszerhez. Új telepítésnél a telepítő rögtön rákérdez.
+
+
+## 11. Második szoba saját talkgrouppal
+
+<p align="center"><img src="../img/hu/room2.webp" alt="Második szoba saját talkgrouppal" width="100%"></p>
+
+A **2️⃣ 2. szoba · saját TG** alatt ① egy **második FRN-szobát saját FRN-bejelentkezéssel** kapcsolhat egy **második DMR talkgrouphoz** ② – a fő TG mellett. A 2. szoba külön marad (semmi sem megy az 1. szobába vagy a Zellóba); a DMR ugyanazt a kapcsolatot használja, ezért az egyik szoba vár, amíg a másik DMR-en beszél.
+
+**Példa – FRN papagáj:** a **📻 2. FRN-szoba** alatt adjon meg egy külön FRN-fiókot és válassza a „Parrot” szobát, a **📡 2. DMR talkgroup** alatt adja meg pl. a **9990**-es TG-t, majd indítsa újra a hidat. Beszéljen a 9990-es TG-n – a papagáj visszajátssza, a műszerfalon pedig látja a teljes utat (DMR 2 → FRN 2 → DMR 2) szinttel és spektrummal.
 
 ---
 

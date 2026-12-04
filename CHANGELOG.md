@@ -2,6 +2,40 @@
 
 Alle Änderungen an N8 Crosslink. Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.38.0] – 2026-12-04
+
+### 🚪 Raum 2: zweiter FRN-Raum mit eigener Talkgroup
+
+**Was neu ist**
+- Neben der Haupt-Talkgroup (Raum 1) kann N8 Crosslink eine **zweite DMR-Talkgroup** mit einem **zweiten FRN-Raum** verbinden –
+  mit einer **eigenen, zweiten FRN-Anmeldung** (Rufzeichen, E-Mail, Passwort, Server, Raum).
+- DMR 2 nutzt die **bestehende Verbindung** von Raum 1 zum Master (HBlink4/FreeDMR) – kein zweiter Peer, keine zweite ID nötig.
+  Zeitschlitz und Talkgroup sind frei wählbar; Quell-ID 0 übernimmt die von Raum 1.
+- **Die Räume sind getrennt:** Was in Raum 2 gesprochen wird, landet nie in Raum 1 und umgekehrt.
+- **Beide Räume gleichzeitig:** FRN 1 und FRN 2 laufen parallel. Nur DMR gibt es einmal (eine Verbindung, ein Vocoder):
+  spricht Raum 1 gerade über DMR, wartet Raum 2 – im Ereignisprotokoll steht „DMR belegt durch Raum 1“.
+- Typischer Einsatz: der **FRN-Parrot** in Raum 2 – auf DMR die Talkgroup von Raum 2 rufen, der Parrot spielt es zurück, und im
+  Dashboard sieht man den ganzen Weg live.
+
+| | Vorher | Nachher |
+|---|---|---|
+| Admin-Menü | FRN, DMR, Zello unter „Netze“ | **1️⃣ Raum 1 · Haupt-TG** (FRN, DMR, Zello) und **2️⃣ Raum 2 · eigene TG** (Überblick, FRN 2, DMR 2) |
+| FRN-Anmeldungen | eine | **zwei** (Raum 2 mit eigenem Konto, Passwort anfordern, Raumliste) |
+| DMR-Talkgroups | eine | **zwei** auf derselben Master-Verbindung |
+| Dashboard | ein Raum | Raum 2 mit eigenen Karten, LEDs, Stationsliste und „+ Raum 2“ bei On Air |
+| Routing | eine Matrix | Matrix **je Raum** |
+| Schleifenschutz | gesamt | **je Raum**, DMR exklusiv |
+| Simulation | 56/56 Prüfungen | **73/73** (Raum 2: Anmeldung, beide Richtungen, Raumtrennung, DMR belegt, beide Räume gleichzeitig) |
+
+**Technik**
+- Neu: `Frn2Port`, `Dmr2Port` (hängt an `DmrPort`, gemeinsamer Transport), Sitzungen je Raum im Router (`room_of`, `net_of`),
+  Klangaufbereitung je Raum mit eigenem Zustand. Das Passwort von Raum 2 ist wie alle Geheimnisse verschlüsselt und wird nie angezeigt.
+- Standard: Raum 2 aus – bestehende Anlagen ändern sich nach dem Update nicht.
+- Tests: `tests/test_room2.py`, `tests/sim_e2e.py` Abschnitt F (simulierter zweiter FRN-Server mit Parrot). Simulierter FRN-Server
+  beantwortet Pings gedrosselt (vorher stauten sich Antworten und verzögerten TX).
+- Demo: `tests/demo_server.py --room2`, Screenshots: `tests/screenshots_room2.py`.
+- Doku: [docs/KONFIGURATION.md](docs/KONFIGURATION.md) „🚪 Raum 2“ mit Parrot-Beispiel, Anleitung in allen neun Sprachen (Kapitel 11), neue Screenshots.
+
 ## [1.37.0] – 2026-12-03
 
 ### ⚡ N8schicht-Vocoder 1.1.0: schnellerer Encoder

@@ -26,9 +26,10 @@ Alles läuft in **einem** Python-Dienst mit Live-Dashboard und Adminportal – i
 | | |
 |---|---|
 | 🔀 **3-Wege-Routing** | FRN ↔ DMR ↔ Zello, jede der 6 Richtungen einzeln schaltbar (wirkt sofort) |
+| 🚪 **Raum 2** | optional ein **zweiter FRN-Raum mit eigener FRN-Anmeldung** an einer **zweiten DMR-Talkgroup** – zusätzlich zur Haupt-TG, über dieselbe DMR-Verbindung, immer unter sich. Im Menü getrennt nach *Raum 1* und *Raum 2*, im Dashboard beide Räume. Beispiel: der **FRN-Parrot** für DMR (TG 9990) – [mehr](docs/KONFIGURATION.md#-raum-2--zweiter-frn-raum-mit-eigener-talkgroup) |
 | 📰 **Portal-Widget** | Netze, wer spricht und Last Heard als Widget am Rand der Portal-Seite des adn-frn-server – verschlüsselt mit dem Sync-Schlüssel, ohne IPs ([mehr](docs/KONFIGURATION.md)) |
 | 🎙️ **Sendeerkennung ohne VOX** | Beginn und Ende jeder Durchsage kommen aus dem jeweiligen Protokoll – nicht aus dem Audiopegel (Details unten) |
-| 🛡️ **Schleifenschutz** | Immer nur eine aktive Quelle; alles andere wird gesperrt und als „blockiert“ protokolliert, plus Sperrzeit nach jeder Aussendung |
+| 🛡️ **Schleifenschutz** | Immer nur eine aktive Quelle je Raum; alles andere wird gesperrt und als „blockiert“ protokolliert, plus Sperrzeit nach jeder Aussendung |
 | 🏷️ **Stationsnamen überall** | FRN-Sprecher (aus der Raumliste), DMR-Rufzeichen (ID-Datenbank + empfangener Talker Alias) und Zello-Benutzer erscheinen im Dashboard, im Last Heard, als **DMR Talker Alias** (Embedded LC, 7-Bit) und als **Zello-Textnachricht** |
 | 🎚️ **Audio & AGC** | Schnelle, einstellbare **AGC am Eingang und Ausgang je Netz** (5-ms-Regelschritt, Angriff/Rückstellung, Torschwelle gegen Rauschpumpen) mit **Limiter** – nichts übersteuert. FRN-Ton (GSM) wird aufbereitet (Tiefen-Filter, Präsenz, Höhen) für Zello und AMBE; vor dem AMBE-Encoder Mitten-/Höhenanhebung. Wirkt sofort, ohne Neustart |
 | 🎛️ **N8schicht-Vocoder** | Eigener Software-AMBE+2-Vocoder (Fork des DroidStar-Codecs, Quellen im Repository): nativ auf x86 und ARM (auch 32 Bit), eigener absturzsicherer Prozess, auf **Verständlichkeit gemessen abgestimmt** (ESTOI/PESQ), Frequenzgang bis 4 kHz. **Klang-Popup** mit Reglern, die live wirken, und Probehören (Eingang ↔ Ausgang, eigene WAV-Dateien). Alternativ **USB-Stick** (ThumbDV, DVstick 30, DV3000) oder AMBEserver |
@@ -90,7 +91,11 @@ Senden in die Netze:
 |---|---|
 | ![Statistik](docs/screenshots/statistik.png) | ![Netze](docs/screenshots/netze.png) |
 
-| Admin – Vocoder (N8schicht-Vocoder / USB-Stick) | Admin – Routing |
+| 🚪 Raum 2 – der FRN-Parrot spielt über DMR TG 9990 zurück | Admin – Raum 2 (Überblick) |
+|---|---|
+| ![Raum 2](docs/screenshots/dashboard-raum2.png) | ![Raum 2](docs/screenshots/admin-raum2-ueberblick.png) |
+
+| Admin – Vocoder (N8schicht-Vocoder / USB-Stick) | Admin – Routing (Raum 1 und Raum 2) |
 |---|---|
 | ![Vocoder](docs/screenshots/admin-vocoder.png) | ![Routing](docs/screenshots/admin-routing.png) |
 
@@ -144,7 +149,7 @@ Senden in die Netze:
 python3 tests/sim_e2e.py
 ```
 
-Startet einen simulierten FRN-Server, einen simulierten HBlink-Master, einen simulierten Zello-Server und einen simulierten AMBE3000 und prüft alle Richtungen, Talker Alias, Textnachrichten, Start/Stop-Erkennung und den Schleifenschutz (aktuell 56/56 Prüfungen: FRN-Passwortanforderung, private FRN-Textnachricht, Sprachansage, alle Richtungen, zwei Durchsagen direkt hintereinander, Mithören, ID-Listen, Avatare, Verbindungsabbrüche mit Watchdog, Updateprüfung, verschlüsseltes Backup, Zurücksetzen und Wiederherstellen). `tests/test_vocoder.py` prüft den N8schicht-Vocoder (Ton, Bitfehler, Regler, Absturz/Neustart), `tools/vocoder_test.py` misst Eingang gegen Ausgang mit WAV-Dateien. `tests/test_fec.py` vergleicht die DMR-FEC bitgenau mit dmr_utils3. `tests/test_agc.py` prüft AGC, Limiter, Torschwelle und Klangfilter. `tests/test_dbcrypt.py` prüft die Datenbank-Verschlüsselung (Assistent, Start, Konsole, Backup/Wiederherstellung, Übersicht der Verbindungen, FRN Master & Backup nur über HTTPS). `tests/demo_server.py` startet dieselbe Simulation mit echtem Dashboard (Login `demo` / `demo12345`).
+Startet einen simulierten FRN-Server, einen simulierten HBlink-Master, einen simulierten Zello-Server und einen simulierten AMBE3000 und prüft alle Richtungen, Talker Alias, Textnachrichten, Start/Stop-Erkennung und den Schleifenschutz (aktuell 73/73 Prüfungen: FRN-Passwortanforderung, Raum 2 mit eigener FRN-Anmeldung und DMR-Talkgroup samt Raumtrennung und „DMR belegt“, private FRN-Textnachricht, Sprachansage, alle Richtungen, zwei Durchsagen direkt hintereinander, Mithören, ID-Listen, Avatare, Verbindungsabbrüche mit Watchdog, Updateprüfung, verschlüsseltes Backup, Zurücksetzen und Wiederherstellen). `tests/test_vocoder.py` prüft den N8schicht-Vocoder (Ton, Bitfehler, Regler, Absturz/Neustart), `tools/vocoder_test.py` misst Eingang gegen Ausgang mit WAV-Dateien. `tests/test_fec.py` vergleicht die DMR-FEC bitgenau mit dmr_utils3. `tests/test_agc.py` prüft AGC, Limiter, Torschwelle und Klangfilter. `tests/test_dbcrypt.py` prüft die Datenbank-Verschlüsselung (Assistent, Start, Konsole, Backup/Wiederherstellung, Übersicht der Verbindungen, FRN Master & Backup nur über HTTPS). `tests/test_room2.py` prüft Standardwerte, Geheimnisse und Raum-Zuordnung von Raum 2. `tests/demo_server.py` startet dieselbe Simulation mit echtem Dashboard (Login `demo` / `demo12345`, mit `--room2` samt FRN-Parrot in Raum 2).
 
 ## Lizenz & Danksagung
 

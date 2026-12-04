@@ -18,6 +18,7 @@ N8 Crosslink collega FRN, DMR e Zello in un’unica rete radio comune. Questa gu
 8. [Aggiornare](#8-aggiornare)
 9. [Backup e nuovo inizio](#9-backup-e-nuovo-inizio)
 10. [Cifrare il database](#10-cifrare-il-database)
+11. [Seconda stanza con talkgroup propria](#11-seconda-stanza-con-talkgroup-propria)
 
 ## 1. Installare
 
@@ -47,13 +48,13 @@ In alto a destra **🌐 IT ▾** ① apre il menu delle lingue ② con nove ling
 
 <p align="center"><img src="../img/it/frn.webp" alt="Collegare FRN" width="100%"></p>
 
-Nell’area admin, in **📡 Esercizio → 📻 FRN** ①, inserisci server, porta, e-mail e password FRN ②. La **stanza** si sceglie dalla lista letta direttamente dal server FRN. Ancora nessuna password FRN? Si può richiedere qui al SystemManager.
+Nell’area admin, in **1️⃣ Stanza 1 · TG principale → 📻 FRN** ①, inserisci server, porta, e-mail e password FRN ②. La **stanza** si sceglie dalla lista letta direttamente dal server FRN. Ancora nessuna password FRN? Si può richiedere qui al SystemManager.
 
 ## 5. Collegare DMR
 
 <p align="center"><img src="../img/it/dmr.webp" alt="Collegare DMR" width="100%"></p>
 
-In **📡 DMR** ① trovi server DMR, ID peer, password e talkgroup ②. Con HBlink4-FreeRadioID la password è la tua password FreeRadioID personale – con la passphrase del server il bridge è solo ospite e non può trasmettere su tutti i talkgroup.
+In **1️⃣ Stanza 1 · TG principale → 📡 DMR** ① trovi server DMR, ID peer, password e talkgroup ②. Con HBlink4-FreeRadioID la password è la tua password FreeRadioID personale – con la passphrase del server il bridge è solo ospite e non può trasmettere su tutti i talkgroup.
 
 ## 6. Impostare l’instradamento
 
@@ -84,6 +85,15 @@ In **🖥️ Sistema → 💾 Backup e nuovo inizio** ① crei un backup cifrato
 <p align="center"><img src="../img/en/dbcrypt.webp" alt="Cifrare il database" width="100%"></p>
 
 In **🖥️ Sistema → 🛡️ Cifratura** ① un superadmin avvia l’assistente ②: generare un sale (o una frase propria), annotarlo, digitarlo di nuovo, confermare con la password del superadmin. Il servizio si riavvia e cifra il database con SQLCipher (AES-256). **Il sale non viene salvato da nessuna parte** – conservalo al sicuro. Sotto vedi come è protetta ogni connessione verso gli altri sistemi N8. In una nuova installazione lo chiede subito il programma di installazione.
+
+
+## 11. Seconda stanza con talkgroup propria
+
+<p align="center"><img src="../img/it/room2.webp" alt="Seconda stanza con talkgroup propria" width="100%"></p>
+
+In **2️⃣ Stanza 2 · TG propria** ① colleghi una **seconda stanza FRN con un proprio accesso FRN** a una **seconda talkgroup DMR** ② – oltre alla TG principale. La stanza 2 resta separata (nulla va alla stanza 1 o a Zello); il DMR usa la stessa connessione, quindi una stanza attende mentre l’altra parla sul DMR.
+
+**Esempio pappagallo FRN:** in **📻 Stanza FRN 2** inserisci un account FRN separato e scegli la stanza “Parrot”, in **📡 Talkgroup DMR 2** inserisci ad es. la TG **9990**, riavvia il bridge. Parla sulla TG 9990 – il pappagallo ti fa riascoltare, e la dashboard mostra tutto il percorso (DMR 2 → FRN 2 → DMR 2) con livello e spettro.
 
 ---
 

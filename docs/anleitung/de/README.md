@@ -18,6 +18,7 @@ N8 Crosslink verbindet FRN, DMR und Zello zu einem gemeinsamen Funknetz. Diese A
 8. [Aktualisieren](#8-aktualisieren)
 9. [Sichern und neu anfangen](#9-sichern-und-neu-anfangen)
 10. [Datenbank verschlüsseln](#10-datenbank-verschlüsseln)
+11. [Zweiter Raum mit eigener Talkgroup](#11-zweiter-raum-mit-eigener-talkgroup)
 
 ## 1. Installieren
 
@@ -47,13 +48,13 @@ Oben rechts öffnet **🌐 DE ▾** ① das Sprachmenü ② mit neun Sprachen. D
 
 <p align="center"><img src="../img/de/frn.webp" alt="FRN verbinden" width="100%"></p>
 
-Im Adminbereich unter **📡 Betrieb → 📻 FRN** ① trägst du Server, Port, E-Mail und FRN-Passwort ein ②. Den **Raum** wählst du aus der Liste, die direkt vom FRN-Server gelesen wird. Noch kein FRN-Passwort? Es lässt sich hier beim SystemManager anfordern.
+Im Adminbereich unter **1️⃣ Raum 1 · Haupt-TG → 📻 FRN** ① trägst du Server, Port, E-Mail und FRN-Passwort ein ②. Den **Raum** wählst du aus der Liste, die direkt vom FRN-Server gelesen wird. Noch kein FRN-Passwort? Es lässt sich hier beim SystemManager anfordern.
 
 ## 5. DMR verbinden
 
 <p align="center"><img src="../img/de/dmr.webp" alt="DMR verbinden" width="100%"></p>
 
-Unter **📡 DMR** ① stehen DMR-Server, Peer-ID, Passwort und Talkgroups ②. Bei HBlink4-FreeRadioID ist das Passwort dein persönliches FreeRadioID-Passwort – mit der Server-Passphrase ist die Brücke nur Gast und darf nicht in alle Talkgroups senden.
+Unter **1️⃣ Raum 1 · Haupt-TG → 📡 DMR** ① stehen DMR-Server, Peer-ID, Passwort und Talkgroups ②. Bei HBlink4-FreeRadioID ist das Passwort dein persönliches FreeRadioID-Passwort – mit der Server-Passphrase ist die Brücke nur Gast und darf nicht in alle Talkgroups senden.
 
 ## 6. Routing festlegen
 
@@ -84,6 +85,15 @@ Unter **🖥️ System → 💾 Backup & Neuanfang** ① erstellst du eine versc
 <p align="center"><img src="../img/de/dbcrypt.webp" alt="Datenbank verschlüsseln" width="100%"></p>
 
 Unter **🖥️ System → 🛡️ Verschlüsselung** ① startet ein Superadmin den Assistenten ②: Salz erzeugen (oder eigene Phrase), aufschreiben, noch einmal abtippen, mit dem Superadmin-Passwort bestätigen. Der Dienst startet neu und verschlüsselt die Datenbank mit SQLCipher (AES-256). **Das Salz wird nirgends gespeichert** – bewahre es sicher auf. Darunter siehst du, wie jede Verbindung zu den anderen N8-Systemen geschützt ist. Neue Installationen fragt der Installer direkt.
+
+
+## 11. Zweiter Raum mit eigener Talkgroup
+
+<p align="center"><img src="../img/de/room2.webp" alt="Zweiter Raum mit eigener Talkgroup" width="100%"></p>
+
+Unter **2️⃣ Raum 2 · eigene TG** ① koppelst du einen **zweiten FRN-Raum mit eigener FRN-Anmeldung** an eine **zweite DMR-Talkgroup** ② – zusätzlich zur Haupt-TG. Raum 2 bleibt unter sich (nichts geht nach Raum 1 oder Zello); DMR läuft über dieselbe Verbindung, deshalb wartet ein Raum, solange der andere gerade auf DMR spricht.
+
+**Beispiel FRN-Parrot:** In **📻 FRN-Raum 2** ein eigenes FRN-Konto eintragen und den Raum „Parrot“ wählen, in **📡 DMR-Talkgroup 2** z. B. TG **9990** eintragen, Bridge neu starten. Sprich auf TG 9990 – der Parrot spielt dich zurück, und im Dashboard siehst du den ganzen Weg (DMR 2 → FRN 2 → DMR 2) mit Pegel und Spektrum.
 
 ---
 

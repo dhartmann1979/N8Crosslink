@@ -199,6 +199,7 @@ def analyse_dmr(pkts: list[bytes]) -> dict:
 
 # ---------------------------------------------------------------------------- Fake-FRN
 class FakeFRN:
+    NETS = ["Test", "Krabbelgruppe", "Lagerfeuer", "Techsupport"]
     CLIENTS = ["<S>0</S><M>0</M><NN>Germany</NN><CT>Minden - JO42</CT><BC>PC Only</BC><CL>2</CL><ON>DL1ABC, Hans</ON><ID>11</ID><DS></DS>",
                "<S>0</S><M>0</M><NN>Germany</NN><CT>Bielefeld - JO42</CT><BC>Crosslink</BC><CL>0</CL><ON>N8XLINK, Crosslink</ON><ID>12</ID><DS></DS>"]
 
@@ -243,7 +244,8 @@ class FakeFRN:
                         self.sent_list = True
                         body = f"{len(self.CLIENTS)}\r\n" + "\r\n".join(self.CLIENTS) + "\r\n"
                         writer.write(bytes([3, 0, 0]) + body.encode())
-                        writer.write(bytes([5]) + b"4\r\nTest\r\nKrabbelgruppe\r\nLagerfeuer\r\nTechsupport\r\n")   # Raumliste
+                        nets = "\r\n".join(self.NETS)
+                        writer.write(bytes([5]) + f"{len(self.NETS)}\r\n{nets}\r\n".encode())   # Raumliste
                     elif time.time() - getattr(self, "idle_at", 0) > 0.05:
                         # höchstens alle 50 ms antworten, ohne zu warten – sonst stauen sich die P-Abfragen
                         # (die Bridge fragt nach jedem Sprachpaket nach) und Befehle wie TX0 kämen Sekunden später an
@@ -279,6 +281,7 @@ class FakeFRN:
 
 class FakeFRN2(FakeFRN):
     """Raum 2: eigener FRN-Server mit dem Parrot."""
+    NETS = ["Test", "Parrot", "Lagerfeuer"]
     CLIENTS = ["<S>0</S><M>0</M><NN>Germany</NN><CT>Server</CT><BC>Parrot</BC><CL>0</CL><ON>PARROT, FRN Parrot</ON><ID>21</ID><DS></DS>",
                "<S>0</S><M>0</M><NN>Germany</NN><CT>Minden - JO42</CT><BC>Crosslink</BC><CL>0</CL><ON>N8XLINK, Crosslink Raum 2</ON><ID>22</ID><DS></DS>"]
 

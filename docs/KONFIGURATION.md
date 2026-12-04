@@ -3,7 +3,8 @@
 Anmelden über **🔐 Anmelden** oben rechts – Standard **n8schicht / n8schicht**. Solange er gilt, sind Änderungen gesperrt, bis das Passwort unter *👥 Benutzer & Zugang* geändert ist. Angemeldet zeigt die Kopfleiste **Avatar + Name ▾** mit ⚙️ Adminbereich und ⏻ Abmelden.
 
 Seit **1.18.0** steht links ein **Baum-Menü** – dasselbe wie in ADN-FRN-Server, HBlink4-FreeRadioID und N8 Hotspot:
-**📡 Betrieb** (Allgemein, Routing, FRN, DMR, Zello, Vocoder, ID-Listen & Avatare) · **👥 Benutzer & Zugang** (Benutzer) ·
+**📡 Betrieb** (Allgemein, Routing, Audio & AGC, Vocoder, ID-Listen & Avatare) · **1️⃣ Raum 1 · Haupt-TG** (FRN, DMR, Zello) ·
+**2️⃣ Raum 2 · eigene TG** (Überblick, FRN-Raum 2, DMR-Talkgroup 2 – seit 1.38.0, siehe [🚪 Raum 2](#-raum-2--zweiter-frn-raum-mit-eigener-talkgroup)) · **👥 Benutzer & Zugang** (Benutzer) ·
 **🎨 Darstellung** (Aussehen) · **🌐 Netz & Domains** (Ports, Domains & HTTPS) · **🖥️ System** (Bridge & Ereignisse, Update, Dienste,
 Berechtigungen & sudo, Keep-Alive, Backup & Neuanfang). Alle Gruppen sind anfangs zugeklappt – offen ist nur die Gruppe der gewählten Seite. Auf dem Handy wird das Menü zu einer aufklappbaren Leiste. Alle Werte liegen in SQLite (`/opt/n8crosslink/data/crosslink.db`); Passwörter werden nie im Klartext angezeigt (Feld leer lassen = unverändert).
 
@@ -93,7 +94,9 @@ Portal (HBlink4 DMR, N8 Hotspot …). Ein Klick, und man ist im anderen System.
 - Die Logos liegen unter `n8crosslink/web/static/n8logos/` (gleiches Set in allen N8schicht-Projekten).
 
 ## 🔀 Routing
-Matrix mit allen sechs Richtungen. Wirkt sofort, ohne Neustart.
+Matrix mit allen sechs Richtungen von Raum 1, darunter die beiden Richtungen von Raum 2 (FRN 2 → DMR 2, DMR 2 → FRN 2). Wirkt sofort, ohne Neustart. Zwischen den Räumen gibt es keine Wege – Raum 2 bleibt immer unter sich.
+
+![Routing mit Raum 1 und Raum 2](screenshots/admin-routing.png)
 
 ## 🎚️ Audio & AGC
 Klangaufbereitung der ganzen Bridge – **wirkt sofort, ohne Neustart**. Kette je Durchgang:
@@ -220,6 +223,51 @@ Pro Minute ist eine Anforderung möglich.
 **Private Key:** Liegt eine Datei `zello*.key`/`zello*.pem` im Programm-, Daten- oder Quellordner, übernimmt Installer/Update/Berechtigungsprüfung sie automatisch: sicher verschieben (nur root) → in SQLite übernehmen → per Fingerabdruck gegenprüfen → Datei mit `shred` löschen. Gelesen wird der Schlüssel nur noch aus der Datenbank (und er ist im verschlüsselten Backup). Von Hand: `sudo /opt/n8crosslink/install.sh --fix-perms`. Fingerabdruck anzeigen: `… cli zello-key-info`.
 
 **Schritt-für-Schritt-Anleitung: [ZELLO.md](ZELLO.md).** Kurz: Server (`wss://zello.io/ws` bzw. `wss://zellowork.io/ws/NETZ`), Kanal, Konto, Authentifizierung: *Entwickler-Token* (30 Tage gültig, von developers.zello.com), *Issuer + Private Key* (die Bridge erzeugt selbst JWTs – für den Dauerbetrieb) oder *keine* (Zello Work). Text-Vorlage für den Sprechernamen mit `{name}`, `{callsign}`, `{source}`, `{detail}`.
+
+## 🚪 Raum 2 – zweiter FRN-Raum mit eigener Talkgroup
+Seit **1.38.0** kann der Crosslink neben der Haupt-TG (**Raum 1**: FRN ⇄ DMR ⇄ Zello) einen **zweiten FRN-Raum mit eigener FRN-Anmeldung** an eine **zweite DMR-Talkgroup** koppeln (**Raum 2**). Standard: aus. Im Menü steht alles unter **2️⃣ Raum 2 · eigene TG**:
+
+![Überblick Raum 2](screenshots/admin-raum2-ueberblick.png)
+
+| Seite | Inhalt |
+|---|---|
+| 🧭 Überblick Raum 2 | Weg FRN-Raum 2 ⇄ Crosslink ⇄ DMR-Talkgroup 2 mit Zustand beider Seiten und Routing-Pfeilen, Schnellstart mit dem FRN-Parrot |
+| 📻 FRN-Raum 2 | dieselben Felder wie 📻 FRN in Raum 1 – aber ein **eigenes FRN-Konto** (E-Mail/Passwort), eigener Server, eigener Raum, eigenes Rufzeichen/Name, eigene Raumliste (🔄) und eigenes „📧 Passwort anfordern“ |
+| 📡 DMR-Talkgroup 2 | Zeitschlitz, Empfangs- und Sende-Talkgroup (Pflicht), Quell-ID (0 = wie Raum 1), Pegel |
+
+![FRN-Raum 2](screenshots/admin-raum2-frn.png)
+
+![DMR-Talkgroup 2](screenshots/admin-raum2-dmr.png)
+
+**So arbeitet Raum 2:**
+
+| Punkt | Verhalten |
+|---|---|
+| FRN | zweite, unabhängige Anmeldung – im FRN-Raum steht der Crosslink zweimal (z. B. „N8XLINK, Crosslink“ und „N8XLINK, Crosslink Raum 2“). Dasselbe Konto zweimal gleichzeitig lehnt der FRN-Server ab („multiple connections“) – daher ein eigenes Konto verwenden |
+| DMR | **keine** zweite Anmeldung: Raum 2 nutzt die DMR-Verbindung von Raum 1 (Server, Peer-ID, Passwort, Color Code, Talker Alias, Ende-Erkennung). Pakete der Talkgroup von Raum 2 gehen nur nach Raum 2 – auch wenn Raum 1 „alle“ (TG 0) hört |
+| Trennung | Raum 2 hört und sendet nur zwischen FRN-Raum 2 und DMR-Talkgroup 2. Nichts geht nach Raum 1 oder Zello – und umgekehrt |
+| Gleichzeitig | Beide Räume haben ihren eigenen Durchgang und können gleichzeitig laufen (z. B. Zello → FRN in Raum 1, während DMR TG 9990 → FRN-Raum 2) |
+| DMR belegt | DMR gibt es nur einmal (eine Verbindung, ein Vocoder). Läuft in einer Talkgroup gerade ein Durchgang, wartet der andere Raum: der Durchgang erscheint im Last Heard als **blockiert**, im Ereignisprotokoll steht „DMR belegt durch Raum 1“ (bzw. Raum 2) |
+| Zeitschlitz | darf derselbe wie in Raum 1 sein; ein eigener Zeitschlitz (z. B. TS1 für Raum 2) ist am Hotspot/Repeater übersichtlicher |
+| Klang | Audio & AGC, Vocoder und Sprachansage gelten wie für FRN bzw. DMR in Raum 1 |
+| Dashboard | zusätzliche Karten **FRN 2** und **DMR 2**, Einträge in Statusleiste und LEDs, eigene Liste **FRN-Raum 2**, Quellen *FRN 2*/*DMR 2* im Last Heard und in der Statistik. On Air zeigt Raum 1 vor Raum 2; läuft in beiden Räumen etwas, steht der zweite Sprecher als „+ Raum 2: …“ daneben |
+| Watchdog | FRN-Raum 2 hat seinen eigenen Watchdog; DMR-Talkgroup 2 folgt der DMR-Verbindung von Raum 1 |
+
+Nach dem Speichern von FRN-Raum 2 oder DMR-Talkgroup 2 die Bridge neu starten (Hinweisbalken oben).
+
+### 🦜 Beispiel: FRN-Parrot für DMR
+Ein Parrot spielt jeden Durchgang zurück – ideal, um Funkgerät, Pegel und Klang über den Crosslink zu prüfen, ohne andere zu stören.
+
+1. **📻 FRN-Raum 2:** „Raum 2 auf FRN aktiv“ einschalten, eigenes FRN-Konto eintragen, als Raum den Parrot-Raum wählen (z. B. „Parrot“), speichern.
+2. **📡 DMR-Talkgroup 2:** „Raum 2 auf DMR aktiv“ einschalten, eine freie Talkgroup eintragen (z. B. **9990**, sie muss am DMR-Server erlaubt sein), speichern.
+3. Bridge neu starten.
+4. Am Funkgerät TG 9990 wählen und kurz sprechen. Der Crosslink gibt es in den FRN-Raum 2, der Parrot spielt es zurück, und du hörst dich auf TG 9990.
+
+Im Dashboard sieht man den ganzen Weg: erst **DMR 2 → FRN 2** mit deinem Rufzeichen, dann **FRN 2 → DMR 2** mit „PARROT“ – mit Pegel, Audio-Spektrum, Vocoder-Qualität und beiden Einträgen im Last Heard.
+
+![Dashboard mit Raum 2: der Parrot spielt zurück](screenshots/dashboard-raum2.png)
+
+![Stationen im FRN-Raum 2](screenshots/dashboard-raum2-stationen.png)
 
 ## 🗂️ ID-Listen & Avatare
 | Quelle | Verwendung |

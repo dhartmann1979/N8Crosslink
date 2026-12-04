@@ -18,6 +18,7 @@ N8 Crosslink relie FRN, DMR et Zello en un réseau radio commun. Ce guide vous a
 8. [Mettre à jour](#8-mettre-à-jour)
 9. [Sauvegarder et repartir de zéro](#9-sauvegarder-et-repartir-de-zéro)
 10. [Chiffrer la base de données](#10-chiffrer-la-base-de-données)
+11. [Deuxième salon avec son propre talkgroup](#11-deuxième-salon-avec-son-propre-talkgroup)
 
 ## 1. Installer
 
@@ -47,13 +48,13 @@ En haut à droite, **🌐 BE ▾** ① ouvre le menu des langues ② avec neuf l
 
 <p align="center"><img src="../img/fr-BE/frn.webp" alt="Connecter FRN" width="100%"></p>
 
-Dans l’espace admin, sous **📡 Exploitation → 📻 FRN** ①, saisissez serveur, port, e-mail et mot de passe FRN ②. Choisissez le **salon** dans la liste lue directement depuis le serveur FRN. Pas encore de mot de passe FRN ? Il peut être demandé ici au SystemManager.
+Dans l’espace admin, sous **1️⃣ Salon 1 · TG principal → 📻 FRN** ①, saisissez serveur, port, e-mail et mot de passe FRN ②. Choisissez le **salon** dans la liste lue directement depuis le serveur FRN. Pas encore de mot de passe FRN ? Il peut être demandé ici au SystemManager.
 
 ## 5. Connecter DMR
 
 <p align="center"><img src="../img/fr-BE/dmr.webp" alt="Connecter DMR" width="100%"></p>
 
-Sous **📡 DMR** ① se trouvent le serveur DMR, l’ID de pair, le mot de passe et les talkgroups ②. Avec HBlink4-FreeRadioID, le mot de passe est votre mot de passe FreeRadioID personnel – avec la phrase secrète du serveur, le pont n’est qu’invité et ne peut pas émettre sur tous les talkgroups.
+Sous **1️⃣ Salon 1 · TG principal → 📡 DMR** ① se trouvent le serveur DMR, l’ID de pair, le mot de passe et les talkgroups ②. Avec HBlink4-FreeRadioID, le mot de passe est votre mot de passe FreeRadioID personnel – avec la phrase secrète du serveur, le pont n’est qu’invité et ne peut pas émettre sur tous les talkgroups.
 
 ## 6. Définir le routage
 
@@ -84,6 +85,15 @@ Sous **🖥️ Système → 💾 Sauvegarde et nouveau départ** ①, créez une
 <p align="center"><img src="../img/en/dbcrypt.webp" alt="Chiffrer la base de données" width="100%"></p>
 
 Sous **🖥️ Système → 🛡️ Chiffrement** ①, un superadmin lance l’assistant ② : générer un sel (ou une phrase personnelle), le noter, le retaper, confirmer avec le mot de passe superadmin. Le service redémarre et chiffre la base avec SQLCipher (AES-256). **Le sel n’est enregistré nulle part** – conservez-le en lieu sûr. En dessous, vous voyez comment chaque connexion aux autres systèmes N8 est protégée. Lors d’une nouvelle installation, l’installateur le demande directement.
+
+
+## 11. Deuxième salon avec son propre talkgroup
+
+<p align="center"><img src="../img/fr-BE/room2.webp" alt="Deuxième salon avec son propre talkgroup" width="100%"></p>
+
+Sous **2️⃣ Salon 2 · propre TG** ①, vous reliez un **deuxième salon FRN avec sa propre connexion FRN** à un **deuxième talkgroup DMR** ② – en plus du TG principal. Le salon 2 reste à part (rien ne passe vers le salon 1 ou Zello) ; le DMR utilise la même connexion, donc un salon attend pendant que l’autre parle en DMR.
+
+**Exemple perroquet FRN :** dans **📻 Salon FRN 2**, saisissez un compte FRN distinct et choisissez le salon « Parrot » ; dans **📡 Talkgroup DMR 2**, saisissez par ex. le TG **9990** ; redémarrez le pont. Parlez sur le TG 9990 – le perroquet vous renvoie votre voix, et le tableau de bord montre tout le trajet (DMR 2 → FRN 2 → DMR 2) avec niveau et spectre.
 
 ---
 

@@ -126,6 +126,16 @@ N8Kit.i18n.add({
         'Bitte warten …': 'Please wait …', 'Gleiche Farbtechnik wie HBlink4-FreeRadioID, adn-frn-server und N8-HotSpot: Profil wählen, dann jede Farbe ändern – die ganze Seite zeigt es sofort, gespeichert wird erst mit „Speichern“.': 'Same colour engine as HBlink4-FreeRadioID, adn-frn-server and N8-HotSpot: pick a profile, then change any colour – the whole page shows it at once, it is only stored with "Save".',
         'Aussehen speichern': 'Save appearance', 'N8-Standard': 'N8 standard', 'Aussehen gespeichert': 'Appearance saved', 'Eigene Werte löschen': 'Clear own values',
         'Titel': 'Title', 'Untertitel': 'Subtitle',
+
+        // 🚪 Raum 2 (1.38.0)
+        'Raum 1 · Haupt-TG': 'Room 1 · main TG', 'Raum 2 · eigene TG': 'Room 2 · own TG', 'Überblick Raum 2': 'Room 2 overview', 'Raum 2': 'Room 2', 'Raum 1': 'Room 1',
+        'FRN-Raum 2': 'FRN room 2', 'DMR-Talkgroup 2': 'DMR talkgroup 2', 'FRN 2': 'FRN 2', 'DMR 2': 'DMR 2',
+        'Raum 2 auf FRN aktiv (zweite Anmeldung)': 'Room 2 on FRN active (second login)', 'Raum 2 auf DMR aktiv': 'Room 2 on DMR active',
+        'Quell-ID für Sendungen in diese TG': 'Source ID for transmissions into this TG', 'Pegel DMR 2 → Bridge (dB)': 'Level DMR 2 → bridge (dB)', 'Pegel Bridge → DMR 2 (dB)': 'Level bridge → DMR 2 (dB)',
+        'Beispiel: FRN-Parrot für DMR': 'Example: FRN parrot for DMR', 'FRN-Raum 2 einrichten': 'Set up FRN room 2', 'DMR-Talkgroup 2 einrichten': 'Set up DMR talkgroup 2',
+        'Raum 2 · FRN – zweite Anmeldung': 'Room 2 · FRN – second login', 'Raum 2 · DMR – eigene Talkgroup': 'Room 2 · DMR – own talkgroup', 'Verbindung': 'Connection', 'Hinweis': 'Note',
+        'kein Raum gewählt': 'no room selected', 'TG fehlt': 'TG missing', 'im anderen Raum': 'in the other room',
+        'DMR gibt es nur einmal (eine Verbindung, ein Vocoder): solange eine Talkgroup läuft, wartet der andere Raum.': 'There is only one DMR (one connection, one vocoder): while one talkgroup is busy, the other room waits.',
     },
     rules: [
         [/^(\d+)–(\d+) Uhr: (\d+)$/, '$1–$2 h: $3'], [/^Stand (.+)$/, 'as of $1'], [/^(.+) · Stand (.+)$/, '$1 · as of $2'],
@@ -270,4 +280,16 @@ N8Kit.i18n.add({
         'Weboberfläche antwortet wieder': 'The web interface answers again', 'Die Datenbank ist noch nicht verschlüsselt': 'The database is not encrypted yet',
         'Verbindungen zu anderen N8-Systemen und Netzen': 'Connections to other N8 systems and networks', 'alles verschlüsselt, was geht': 'everything encrypted that can be',
     },
+});
+
+/* 🚪 Raum 2 (1.38.0): Menü und Überschriften auch in den übrigen Sprachen der Anleitung */
+N8Kit.i18n.add({
+    base: 'de',
+    'fr': { 'Raum 1 · Haupt-TG': 'Salon 1 · TG principal', 'Raum 2 · eigene TG': 'Salon 2 · propre TG', 'Überblick Raum 2': 'Aperçu salon 2', 'FRN-Raum 2': 'Salon FRN 2', 'DMR-Talkgroup 2': 'Talkgroup DMR 2', 'Raum 2': 'Salon 2', 'Raum 1': 'Salon 1', 'FRN-Raum 2 einrichten': 'Configurer le salon FRN 2', 'DMR-Talkgroup 2 einrichten': 'Configurer la talkgroup DMR 2', 'Beispiel: FRN-Parrot für DMR': 'Exemple : le perroquet FRN pour le DMR', 'Raum 2 auf FRN aktiv (zweite Anmeldung)': 'Salon 2 sur FRN actif (deuxième connexion)', 'Raum 2 auf DMR aktiv': 'Salon 2 sur DMR actif' },
+    'fr-BE': { 'Raum 1 · Haupt-TG': 'Salon 1 · TG principal', 'Raum 2 · eigene TG': 'Salon 2 · propre TG', 'Überblick Raum 2': 'Aperçu salon 2', 'FRN-Raum 2': 'Salon FRN 2', 'DMR-Talkgroup 2': 'Talkgroup DMR 2', 'Raum 2': 'Salon 2', 'Raum 1': 'Salon 1', 'FRN-Raum 2 einrichten': 'Configurer le salon FRN 2', 'DMR-Talkgroup 2 einrichten': 'Configurer la talkgroup DMR 2', 'Beispiel: FRN-Parrot für DMR': 'Exemple : le perroquet FRN pour le DMR', 'Raum 2 auf FRN aktiv (zweite Anmeldung)': 'Salon 2 sur FRN actif (deuxième connexion)', 'Raum 2 auf DMR aktiv': 'Salon 2 sur DMR actif' },
+    'hu': { 'Raum 1 · Haupt-TG': '1. szoba · fő TG', 'Raum 2 · eigene TG': '2. szoba · saját TG', 'Überblick Raum 2': '2. szoba áttekintés', 'FRN-Raum 2': '2. FRN-szoba', 'DMR-Talkgroup 2': '2. DMR talkgroup', 'Raum 2': '2. szoba', 'Raum 1': '1. szoba', 'FRN-Raum 2 einrichten': '2. FRN-szoba beállítása', 'DMR-Talkgroup 2 einrichten': '2. DMR talkgroup beállítása', 'Beispiel: FRN-Parrot für DMR': 'Példa: FRN papagáj DMR-hez', 'Raum 2 auf FRN aktiv (zweite Anmeldung)': '2. szoba FRN-en aktív (második bejelentkezés)', 'Raum 2 auf DMR aktiv': '2. szoba DMR-en aktív' },
+    'sv': { 'Raum 1 · Haupt-TG': 'Rum 1 · huvud-TG', 'Raum 2 · eigene TG': 'Rum 2 · egen TG', 'Überblick Raum 2': 'Översikt rum 2', 'FRN-Raum 2': 'FRN-rum 2', 'DMR-Talkgroup 2': 'DMR-talkgroup 2', 'Raum 2': 'Rum 2', 'Raum 1': 'Rum 1', 'FRN-Raum 2 einrichten': 'Ställ in FRN-rum 2', 'DMR-Talkgroup 2 einrichten': 'Ställ in DMR-talkgroup 2', 'Beispiel: FRN-Parrot für DMR': 'Exempel: FRN-papegojan för DMR', 'Raum 2 auf FRN aktiv (zweite Anmeldung)': 'Rum 2 på FRN aktivt (andra inloggning)', 'Raum 2 auf DMR aktiv': 'Rum 2 på DMR aktivt' },
+    'nl': { 'Raum 1 · Haupt-TG': 'Kamer 1 · hoofd-TG', 'Raum 2 · eigene TG': 'Kamer 2 · eigen TG', 'Überblick Raum 2': 'Overzicht kamer 2', 'FRN-Raum 2': 'FRN-kamer 2', 'DMR-Talkgroup 2': 'DMR-talkgroup 2', 'Raum 2': 'Kamer 2', 'Raum 1': 'Kamer 1', 'FRN-Raum 2 einrichten': 'FRN-kamer 2 instellen', 'DMR-Talkgroup 2 einrichten': 'DMR-talkgroup 2 instellen', 'Beispiel: FRN-Parrot für DMR': 'Voorbeeld: FRN-papegaai voor DMR', 'Raum 2 auf FRN aktiv (zweite Anmeldung)': 'Kamer 2 op FRN actief (tweede aanmelding)', 'Raum 2 auf DMR aktiv': 'Kamer 2 op DMR actief' },
+    'it': { 'Raum 1 · Haupt-TG': 'Stanza 1 · TG principale', 'Raum 2 · eigene TG': 'Stanza 2 · TG propria', 'Überblick Raum 2': 'Panoramica stanza 2', 'FRN-Raum 2': 'Stanza FRN 2', 'DMR-Talkgroup 2': 'Talkgroup DMR 2', 'Raum 2': 'Stanza 2', 'Raum 1': 'Stanza 1', 'FRN-Raum 2 einrichten': 'Configura stanza FRN 2', 'DMR-Talkgroup 2 einrichten': 'Configura talkgroup DMR 2', 'Beispiel: FRN-Parrot für DMR': 'Esempio: pappagallo FRN per il DMR', 'Raum 2 auf FRN aktiv (zweite Anmeldung)': 'Stanza 2 su FRN attiva (secondo accesso)', 'Raum 2 auf DMR aktiv': 'Stanza 2 su DMR attiva' },
+    'es': { 'Raum 1 · Haupt-TG': 'Sala 1 · TG principal', 'Raum 2 · eigene TG': 'Sala 2 · TG propio', 'Überblick Raum 2': 'Resumen sala 2', 'FRN-Raum 2': 'Sala FRN 2', 'DMR-Talkgroup 2': 'Talkgroup DMR 2', 'Raum 2': 'Sala 2', 'Raum 1': 'Sala 1', 'FRN-Raum 2 einrichten': 'Configurar sala FRN 2', 'DMR-Talkgroup 2 einrichten': 'Configurar talkgroup DMR 2', 'Beispiel: FRN-Parrot für DMR': 'Ejemplo: loro FRN para DMR', 'Raum 2 auf FRN aktiv (zweite Anmeldung)': 'Sala 2 en FRN activa (segundo inicio de sesión)', 'Raum 2 auf DMR aktiv': 'Sala 2 en DMR activa' },
 });

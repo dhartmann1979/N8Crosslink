@@ -13,7 +13,7 @@
   --led-tx: #ff453a; --led-rx: #ff2dd1; --led-rx-rgb: 255, 45, 209; --led-ok: #30d158;
   --text: #f5f7fb; --text-dim: rgba(235, 240, 250, 0.62);
   --surface: rgba(255, 255, 255, 0.05); --surface-2: rgba(255, 255, 255, 0.08); --line: rgba(255, 255, 255, 0.08);
-  --frn: #0a84ff; --dmr: #30d158; --zello: #ff9f0a;
+  --frn: #0a84ff; --dmr: #30d158; --zello: #ff9f0a; --frn2: #64d2ff; --dmr2: #a3e635;   /* Raum 2: hellere Töne derselben Netze */
 }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; background: #070b17; }
@@ -147,6 +147,8 @@ h1 { font-size: 21px; font-weight: 700; white-space: nowrap;
 .badge.frn { background: rgba(10,132,255,.18); border-color: rgba(10,132,255,.5); color: #9ccaff; }
 .badge.dmr { background: rgba(48,209,88,.16); border-color: rgba(48,209,88,.45); color: #8af5ab; }
 .badge.zello { background: rgba(255,159,10,.16); border-color: rgba(255,159,10,.5); color: #ffd08a; }
+.badge.frn2 { background: rgba(100,210,255,.15); border-color: rgba(100,210,255,.5); color: #b5e9ff; }
+.badge.dmr2 { background: rgba(163,230,53,.14); border-color: rgba(163,230,53,.48); color: #d4f59a; }
 .badge.ok { background: rgba(48,209,88,.16); border-color: rgba(48,209,88,.45); color: #8af5ab; }
 .badge.off { background: rgba(255,69,58,.14); border-color: rgba(255,69,58,.45); color: #ffa39c; }
 .badge.warn { background: rgba(255,214,10,.12); border-color: rgba(255,214,10,.45); color: #ffe680; }
@@ -158,6 +160,8 @@ h1 { font-size: 21px; font-weight: 700; white-space: nowrap;
 .net-card { border-radius: var(--radius-lg); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; position: relative; overflow: hidden; }
 .net-card::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--col); opacity: .9; }
 .net-card.frn { --col: var(--frn); } .net-card.dmr { --col: var(--dmr); } .net-card.zello { --col: var(--zello); }
+.net-card.frn2 { --col: var(--frn2); } .net-card.dmr2 { --col: var(--dmr2); }
+.net-card.room2 { border-style: dashed; }
 .net-card.txing { box-shadow: 0 0 0 1px rgba(255,69,58,.45), 0 0 30px rgba(255,69,58,.15), var(--glass-shadow); }
 .net-card.rxing { box-shadow: 0 0 0 1px rgba(var(--led-rx-rgb),.55), 0 0 30px rgba(var(--led-rx-rgb),.18), var(--glass-shadow); }
 .nc-head { display: flex; align-items: center; gap: 10px; }
@@ -200,6 +204,7 @@ h1 { font-size: 21px; font-weight: 700; white-space: nowrap;
 .avatar img, .big-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .frid-tag { font-size: 9.5px; font-weight: 800; letter-spacing: .05em; padding: 1px 6px; border-radius: 6px; color: #8af5ab; background: rgba(48,209,88,.16); border: 1px solid rgba(48,209,88,.45); }
 .avatar.frn { --col: var(--frn); } .avatar.dmr { --col: var(--dmr); } .avatar.zello { --col: var(--zello); }
+.avatar.frn2 { --col: var(--frn2); } .avatar.dmr2 { --col: var(--dmr2); }
 .lh-cs { font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lh-name { color: var(--text-dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lh-time, .lh-dur { font-variant-numeric: tabular-nums; color: var(--text-dim); }
@@ -252,7 +257,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .switch input:checked + span { background: var(--accent); }
 .switch input:checked + span::after { transform: translateX(17px); }
 .form-actions { display: flex; gap: 10px; justify-content: flex-end; padding: 8px 4px 12px; flex-wrap: wrap; }
-.route-matrix { display: grid; grid-template-columns: 110px repeat(3, 1fr); gap: 8px; align-items: center; padding: 12px 4px; max-width: 560px; }
+.route-matrix { display: grid; grid-template-columns: 110px repeat(var(--n, 3), 1fr); gap: 8px; align-items: center; padding: 12px 4px; max-width: calc(110px + var(--n, 3) * 150px); }
 .route-matrix .rh { font-size: 12px; font-weight: 700; color: var(--text-dim); text-align: center; }
 .route-matrix .rl { font-weight: 700; }
 .route-matrix .cell { display: flex; justify-content: center; }
@@ -579,3 +584,21 @@ tr.perm-ok td:last-child { color: var(--text-dim); }
   margin: 8px 0; border-radius: var(--radius-md); border: 1px dashed var(--accent); background: rgba(10,132,255,.06); word-break: break-all; user-select: all; }
 .dbc-salt.own { letter-spacing: .2em; }
 @media (max-width: 760px) { .dbc-grid, .dbc-choice { grid-template-columns: 1fr; } .dbc-salt { font-size: 15px; } }
+
+/* 🚪 Raum 2 – Überblick im Adminbereich (ab 1.38.0) */
+.r2-flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; gap: 10px; margin: 14px 4px 6px; }
+.r2-node { border: 1px solid var(--border, rgba(255,255,255,.14)); border-radius: 14px; padding: 12px 14px; background: rgba(255,255,255,.04);
+  display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.r2-node.frn2 { border-color: rgba(100,210,255,.55); } .r2-node.dmr2 { border-color: rgba(163,230,53,.55); }
+.r2-node.xl { align-items: center; text-align: center; }
+.r2-node small { color: var(--text-dim); font-size: 12px; overflow-wrap: anywhere; }
+.r2-node .badge { align-self: flex-start; margin-top: 4px; } .r2-node.xl .badge { align-self: center; }
+.r2-ic { font-size: 22px; line-height: 1; }
+.r2-arrow { display: flex; flex-direction: column; align-items: center; font-weight: 700; color: var(--text-dim); line-height: 1.1; }
+.r2-arrow .on { color: var(--accent, #5ac8fa); }
+.r2-steps { margin: 6px 4px 4px 22px; padding: 0; line-height: 1.55; font-size: 14px; }
+.r2-steps li { margin: 4px 0; }
+@media (max-width: 720px) {
+  .r2-flow { grid-template-columns: 1fr; }
+  .r2-arrow { flex-direction: row; gap: 14px; transform: rotate(90deg); justify-self: center; }
+}

@@ -18,6 +18,7 @@ N8 Crosslink verbindt FRN, DMR en Zello tot één gemeenschappelijk radionetwerk
 8. [Bijwerken](#8-bijwerken)
 9. [Back-up en opnieuw beginnen](#9-back-up-en-opnieuw-beginnen)
 10. [Database versleutelen](#10-database-versleutelen)
+11. [Tweede kamer met eigen talkgroup](#11-tweede-kamer-met-eigen-talkgroup)
 
 ## 1. Installeren
 
@@ -47,13 +48,13 @@ Rechtsboven opent **🌐 NL ▾** ① het taalmenu ② met negen talen. De keuze
 
 <p align="center"><img src="../img/nl/frn.webp" alt="FRN verbinden" width="100%"></p>
 
-In het beheergedeelte onder **📡 Bedrijf → 📻 FRN** ① voert u server, poort, e-mail en FRN-wachtwoord in ②. De **kamer** kiest u uit de lijst die direct van de FRN-server wordt gelezen. Nog geen FRN-wachtwoord? Dat kunt u hier bij de SystemManager aanvragen.
+In het beheergedeelte onder **1️⃣ Kamer 1 · hoofd-TG → 📻 FRN** ① voert u server, poort, e-mail en FRN-wachtwoord in ②. De **kamer** kiest u uit de lijst die direct van de FRN-server wordt gelezen. Nog geen FRN-wachtwoord? Dat kunt u hier bij de SystemManager aanvragen.
 
 ## 5. DMR verbinden
 
 <p align="center"><img src="../img/nl/dmr.webp" alt="DMR verbinden" width="100%"></p>
 
-Onder **📡 DMR** ① staan DMR-server, peer-ID, wachtwoord en talkgroups ②. Bij HBlink4-FreeRadioID is het wachtwoord uw persoonlijke FreeRadioID-wachtwoord – met de passphrase van de server is de brug alleen gast en mag hij niet op alle talkgroups zenden.
+Onder **1️⃣ Kamer 1 · hoofd-TG → 📡 DMR** ① staan DMR-server, peer-ID, wachtwoord en talkgroups ②. Bij HBlink4-FreeRadioID is het wachtwoord uw persoonlijke FreeRadioID-wachtwoord – met de passphrase van de server is de brug alleen gast en mag hij niet op alle talkgroups zenden.
 
 ## 6. De routering vastleggen
 
@@ -84,6 +85,15 @@ Onder **🖥️ Systeem → 💾 Back-up en opnieuw beginnen** ① maakt u een v
 <p align="center"><img src="../img/en/dbcrypt.webp" alt="Database versleutelen" width="100%"></p>
 
 Onder **🖥️ Systeem → 🛡️ Versleuteling** ① start een superadmin de assistent ②: een salt laten maken (of een eigen zin), opschrijven, opnieuw intikken, bevestigen met het superadmin-wachtwoord. De dienst start opnieuw en versleutelt de database met SQLCipher (AES-256). **De salt wordt nergens opgeslagen** – bewaar hem veilig. Daaronder zie je hoe elke verbinding met de andere N8-systemen beschermd is. Bij een nieuwe installatie vraagt het installatieprogramma het meteen.
+
+
+## 11. Tweede kamer met eigen talkgroup
+
+<p align="center"><img src="../img/nl/room2.webp" alt="Tweede kamer met eigen talkgroup" width="100%"></p>
+
+Onder **2️⃣ Kamer 2 · eigen TG** ① koppelt u een **tweede FRN-kamer met eigen FRN-aanmelding** aan een **tweede DMR-talkgroup** ② – naast de hoofd-TG. Kamer 2 blijft op zichzelf (niets gaat naar kamer 1 of Zello); DMR gebruikt dezelfde verbinding, dus de ene kamer wacht terwijl de andere op DMR praat.
+
+**Voorbeeld FRN-papegaai:** voer onder **📻 FRN-kamer 2** een eigen FRN-account in en kies de kamer „Parrot”, voer onder **📡 DMR-talkgroup 2** bijv. TG **9990** in en herstart de brug. Spreek op TG 9990 – de papegaai speelt u terug, en het dashboard toont de hele weg (DMR 2 → FRN 2 → DMR 2) met niveau en spectrum.
 
 ---
 

@@ -18,6 +18,7 @@ N8 Crosslink une FRN, DMR y Zello en una red de radio común. Esta guía le acom
 8. [Actualizar](#8-actualizar)
 9. [Copia de seguridad y empezar de nuevo](#9-copia-de-seguridad-y-empezar-de-nuevo)
 10. [Cifrar la base de datos](#10-cifrar-la-base-de-datos)
+11. [Segunda sala con talkgroup propio](#11-segunda-sala-con-talkgroup-propio)
 
 ## 1. Instalar
 
@@ -47,13 +48,13 @@ Arriba a la derecha, **🌐 ES ▾** ① abre el menú de idiomas ② con nueve 
 
 <p align="center"><img src="../img/es/frn.webp" alt="Conectar FRN" width="100%"></p>
 
-En el área de administración, en **📡 Operación → 📻 FRN** ①, introduzca servidor, puerto, correo y contraseña FRN ②. La **sala** se elige de la lista que se lee directamente del servidor FRN. ¿Aún sin contraseña FRN? Puede solicitarla aquí al SystemManager.
+En el área de administración, en **1️⃣ Sala 1 · TG principal → 📻 FRN** ①, introduzca servidor, puerto, correo y contraseña FRN ②. La **sala** se elige de la lista que se lee directamente del servidor FRN. ¿Aún sin contraseña FRN? Puede solicitarla aquí al SystemManager.
 
 ## 5. Conectar DMR
 
 <p align="center"><img src="../img/es/dmr.webp" alt="Conectar DMR" width="100%"></p>
 
-En **📡 DMR** ① están el servidor DMR, el ID de par, la contraseña y los talkgroups ②. Con HBlink4-FreeRadioID la contraseña es su contraseña personal de FreeRadioID – con la frase de paso del servidor, el puente es solo invitado y no puede emitir en todos los talkgroups.
+En **1️⃣ Sala 1 · TG principal → 📡 DMR** ① están el servidor DMR, el ID de par, la contraseña y los talkgroups ②. Con HBlink4-FreeRadioID la contraseña es su contraseña personal de FreeRadioID – con la frase de paso del servidor, el puente es solo invitado y no puede emitir en todos los talkgroups.
 
 ## 6. Definir el enrutamiento
 
@@ -84,6 +85,15 @@ En **🖥️ Sistema → 💾 Copia de seguridad y empezar de nuevo** ① cree u
 <p align="center"><img src="../img/en/dbcrypt.webp" alt="Cifrar la base de datos" width="100%"></p>
 
 En **🖥️ Sistema → 🛡️ Cifrado** ① un superadmin inicia el asistente ②: generar una sal (o una frase propia), anotarla, volver a escribirla, confirmar con la contraseña del superadmin. El servicio se reinicia y cifra la base de datos con SQLCipher (AES-256). **La sal no se guarda en ningún sitio** – guárdala en un lugar seguro. Debajo ves cómo está protegida cada conexión con los demás sistemas N8. En una instalación nueva, el instalador lo pregunta directamente.
+
+
+## 11. Segunda sala con talkgroup propio
+
+<p align="center"><img src="../img/es/room2.webp" alt="Segunda sala con talkgroup propio" width="100%"></p>
+
+En **2️⃣ Sala 2 · TG propio** ① se conecta una **segunda sala FRN con su propio inicio de sesión FRN** a un **segundo talkgroup DMR** ② – además del TG principal. La sala 2 queda aparte (nada pasa a la sala 1 ni a Zello); DMR usa la misma conexión, así que una sala espera mientras la otra habla en DMR.
+
+**Ejemplo loro FRN:** en **📻 Sala FRN 2** introduzca una cuenta FRN propia y elija la sala «Parrot», en **📡 Talkgroup DMR 2** introduzca p. ej. el TG **9990** y reinicie el puente. Hable en el TG 9990 – el loro le devuelve su voz, y el panel muestra todo el recorrido (DMR 2 → FRN 2 → DMR 2) con nivel y espectro.
 
 ---
 

@@ -3,8 +3,18 @@
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const NET = { frn: { label: 'FRN', icon: '📻' }, dmr: { label: 'DMR', icon: '📡' }, zello: { label: 'Zello', icon: '💬' } };
+const NET = { frn: { label: 'FRN', icon: '📻' }, dmr: { label: 'DMR', icon: '📡' }, zello: { label: 'Zello', icon: '💬' },
+  frn2: { label: 'FRN 2', icon: '📻' }, dmr2: { label: 'DMR 2', icon: '📡' } };
 const ORDER = ['frn', 'dmr', 'zello'];
+// 🚪 Raum 2 (ab 1.38.0): zweiter FRN-Raum mit eigener Anmeldung ⇄ eigene DMR-Talkgroup – nur sichtbar, wenn eingeschaltet
+const ROOM2 = ['frn2', 'dmr2'];
+const ROOM = { frn: 1, dmr: 1, zello: 1, frn2: 2, dmr2: 2 };
+const room2On = () => ROOM2.some(k => S.state?.ports?.[k]?.enabled);
+const ALLNETS = () => room2On() ? [...ORDER, ...ROOM2] : ORDER;
+const baseNet = k => ({ frn2: 'frn', dmr2: 'dmr' })[k] || k;
+const sessions = () => Object.values(S.state?.sessions || {}).filter(Boolean);
+const sessionOf = k => sessions().find(x => x.source === k);
+const dmrBusy = x => !!x && ['dmr', 'dmr2'].some(d => x.source === d || (x.targets || []).includes(d));
 let S = { state: null, me: null, lh: [], lhLimit: 25, cfg: null, range: 'today', adminSec: 'general' };
 
 /* ---------- Helfer ---------- */
@@ -34,7 +44,7 @@ function splitName(t) {               // "DL1ABC Hans" -> ["DL1ABC", "Hans"]
   return [n || cs || '?', cs && cs !== n ? cs : ''];
 }
 const AVV = Math.floor(Date.now() / 86400000);   // Avatare max. 1 Tag im Browser-Cache
-function avatarKey(src, o) { return src === 'dmr' ? (o.dmr_id || '') : (src === 'zello' ? (o.name || o.callsign || '') : (o.callsign || o.name || '')); }
+function avatarKey(src, o) { src = baseNet(src); return src === 'dmr' ? (o.dmr_id || '') : (src === 'zello' ? (o.name || o.callsign || '') : (o.callsign || o.name || '')); }
 function avatar(src, key, label, cls = 'avatar', style = '') {
   const img = key ? `<img src="/api/avatar/${src}/${encodeURIComponent(key)}?v=${AVV}" alt="" loading="lazy" onerror="this.remove()">` : '';
   return `<span class="${cls} ${src}" ${style}><span class="av-fb">${esc(initials(label))}</span>${img}</span>`;
@@ -100,12 +110,13 @@ $('#ssLive').addEventListener('click', () => location.reload());
 function renderState() {
   const st = S.state; if (!st) return;
   const ports = st.ports || {};
-  const online = ORDER.filter(k => ports[k]?.enabled && ports[k]?.online).length;
-  const enabled = ORDER.filter(k => ports[k]?.enabled).length;
+  const online = ALLNETS().filter(k => ports[k]?.enabled && ports[k]?.online).length;
+  const enabled = ALLNETS().filter(k => ports[k]?.enabled).length;
   $('#stNets').textContent = `${online}/${enabled}`;
   // Statusleiste
-  for (const k of ORDER) {
-    const p = ports[k] || {}; const el = $('#ss' + k[0].toUpperCase() + k.slice(1));
+  for (const k of [...ORDER, ...ROOM2]) {
+    const p = ports[k] || {}; const el = $('#ss' + k[0].toUpperCase() + k.slice(1)); if (!el) continue;
+    if (ROOM2.includes(k)) el.hidden = !p.enabled;
     let cls = 'ss'; if (!p.enabled) cls += ' warn'; else if (p.online) cls += ' on';
     if (p.tx) cls = 'ss tx'; else if (p.rx) cls = 'ss rx';
     el.className = cls;
@@ -116,10 +127,11 @@ function renderState() {
   $('#ssVocLbl').innerHTML = '&nbsp;' + esc(v ? (v.mode === 'n8vocoder' ? 'N8schicht' : v.mode === 'usb' ? 'USB-Stick' : v.mode) + (v.online ? '' : ' offline') : 'aus');
   const act = st.active;
   $('#ssTalk').classList.toggle('live', !!act);
-  $('#ssTalker').innerHTML = act ? `🎙 ${esc(act.talker.name || act.talker.callsign || '')} <span style="color:var(--text-dim);font-weight:400">· ${esc(NET[act.source]?.label || act.source)}</span>` : 'Ruhe';
+  $('#ssTalker').innerHTML = act ? `🎙 ${esc(act.talker.name || act.talker.callsign || '')} <span style="color:var(--text-dim);font-weight:400">· ${esc(NET[act.source]?.label || act.source)}</span>`
+    + (sessions().length > 1 ? ' <span style="color:var(--text-dim);font-weight:400">· +1 im anderen Raum</span>' : '') : 'Ruhe';
   // Rückfall, falls (noch) keine Spektrum-Meldungen kommen: Pegel aus dem Status
   if (act && performance.now() - MTR.t > 500) { MTR.tl = st.ports[act.source]?.rx_level ?? -90; MTR.src = act.source; MTR.idle = false; }
-  renderOnAir(); renderNetCards(); renderRoom();
+  renderOnAir(); renderNetCards(); renderRoom(); renderRoom2();
   const up = st.update;
   if (!S.me?.user) $('#updateBanner').hidden = true;
   else if (JSON.stringify(up || {}) !== S.updSig) {
@@ -241,7 +253,7 @@ function drawHours(hours, now) {
   g.fillStyle = 'rgba(235,240,250,.45)'; g.font = '9px ' + (cssVar('--n8-mono', 'monospace'));
   [0, 6, 12, 18].forEach(hh => g.fillText(String(hh).padStart(2, '0'), hh * bw + 1, h - 1));
 }
-const NETCOL = { frn: '#0a84ff', dmr: '#30d158', zello: '#ff9f0a' };
+const NETCOL = { frn: '#0a84ff', dmr: '#30d158', zello: '#ff9f0a', frn2: '#64d2ff', dmr2: '#a3e635' };
 function vocQuality(v, base) {
   const f = k => (v?.[k] || 0) - (base?.[k] || 0);
   const frames = f('enc') + f('dec'), bad = f('errors') + f('timeouts') + f('late') + f('erasures');
@@ -262,7 +274,7 @@ function renderInstruments(a) {
     $('#oaVocQ').textContent = 'aus'; $('#oaVocT').innerHTML = 'kein Vocoder eingerichtet'; $('#oaVocF').textContent = '–';
     ring.style.strokeDashoffset = 113.1; return;
   }
-  const dmrIn = a && (a.source === 'dmr' || (a.targets || []).includes('dmr'));
+  const dmrIn = dmrBusy(a);
   const cur = dmrIn ? vocQuality(v, OA.voc0) : null, all = vocQuality(v, null);
   const show = cur && cur.frames ? cur : all;
   const q = show.q;
@@ -277,7 +289,7 @@ function renderToday() {
   $('#oaTodayN').textContent = `${t.talks} Durchg.`;
   drawHours(t.hours, new Date().getHours());
   const by = t.by_source || {};
-  $('#oaTodayF').textContent = `${fmtDur(t.airtime)} Sendezeit · ${t.stations} Stationen` + ORDER.filter(k => by[k]?.talks).map(k => ` · ${NET[k].label} ${by[k].talks}`).join('');
+  $('#oaTodayF').textContent = `${fmtDur(t.airtime)} Sendezeit · ${t.stations} Stationen` + [...ORDER, ...ROOM2].filter(k => by[k]?.talks).map(k => ` · ${NET[k].label} ${by[k].talks}`).join('');
 }
 function renderOnAir() {
   const a = S.state?.active, box = $('#onair');
@@ -285,8 +297,9 @@ function renderOnAir() {
   // LEDs wie beim N8 Hotspot: RX Magenta · TX Rot · Dienst ok Grün (aus = Gelb, offline = Rot)
   const led = (id, cls) => { const e = $('#' + id); if (e) e.className = 'led ' + cls; };
   led('oaRx', a ? 'on m pulse' : '');
-  led('oaTx', ORDER.some(k => ports[k]?.tx) ? 'on r' : '');
-  ORDER.forEach(k => { const p = ports[k] || {}; led('led' + k[0].toUpperCase() + k.slice(1), !p.enabled ? 'dim' : p.online ? 'on g' : 'on r'); });
+  led('oaTx', ALLNETS().some(k => ports[k]?.tx) ? 'on r' : '');
+  ROOM2.forEach(k => { const e = $('#led' + k[0].toUpperCase() + k.slice(1)); if (e) e.hidden = !ports[k]?.enabled; });
+  ALLNETS().forEach(k => { const p = ports[k] || {}; led('led' + k[0].toUpperCase() + k.slice(1), !p.enabled ? 'dim' : p.online ? 'on g' : 'on r'); });
   const v = S.state?.vocoder; led('ledVoc', !v ? 'dim' : v.online ? 'on g' : 'on r');
   if (!a) {
     box.classList.remove('live');
@@ -307,8 +320,10 @@ function renderOnAir() {
   $('#stActive').textContent = cs;
   const k = avatarKey(a.source, t);
   if ($('#oaAv').dataset.k !== a.source + k) { $('#oaAv').dataset.k = a.source + k; $('#oaAv').outerHTML = avatar(a.source, k, cs, 'big-av').replace('class="big-av', 'id="oaAv" data-k="' + esc(a.source + k) + '" class="big-av'); }
-  $('#oaKicker').textContent = `On Air · über ${NET[a.source].label}`;
-  $('#oaRoute').innerHTML = `${badge(a.source)} <span class="arrow">→</span> ${a.targets.length ? a.targets.map(x => badge(x)).join(' ') : '<span class="badge off">kein Ziel online</span>'}`;
+  $('#oaKicker').textContent = `On Air · über ${NET[a.source].label}` + (room2On() ? ` · Raum ${ROOM[a.source] || 1}` : '');
+  const other = sessions().find(x => x.source !== a.source);
+  $('#oaRoute').innerHTML = `${badge(a.source)} <span class="arrow">→</span> ${a.targets.length ? a.targets.map(x => badge(x)).join(' ') : '<span class="badge off">kein Ziel online</span>'}`
+    + (other ? ` <span class="badge ${other.source}" title="Gleichzeitig im anderen Raum">+ Raum ${ROOM[other.source]}: ${esc(splitName(other.talker)[0])}</span>` : '');
   $('#oaName').textContent = t.name || cs;
   const frid = t.extra?.frid ? ' <span class="frid-tag" title="Registriert bei FreeRadioID.net">FRID</span>' : '';
   const parts = [t.detail, t.city, t.extra?.country, t.dmr_id ? 'ID ' + t.dmr_id : '', t.extra?.band].filter(Boolean).map(esc);
@@ -343,7 +358,7 @@ setInterval(() => {
 
 function routeChips(k) {
   const r = S.state?.routes || {};
-  return ORDER.filter(o => o !== k).map(o => `<span class="badge ${r[k + '_' + o] ? o : 'dim'}" title="${NET[k].label} → ${NET[o].label}">→ ${NET[o].label} ${r[k + '_' + o] ? '✓' : '✕'}</span>`).join('');
+  return [...ORDER, ...ROOM2].filter(o => o !== k && ROOM[o] === ROOM[k]).map(o => `<span class="badge ${r[k + '_' + o] ? o : 'dim'}" title="${NET[k].label} → ${NET[o].label}">→ ${NET[o].label} ${r[k + '_' + o] ? '✓' : '✕'}</span>`).join('');
 }
 
 function netLogo(k, icon) {
@@ -353,22 +368,25 @@ function netLogo(k, icon) {
 }
 function renderNetCards() {
   const ports = S.state?.ports || {}, act = S.state?.active;
-  const cards = ORDER.map(k => {
-    const p = ports[k] || {}; const n = NET[k];
+  const cards = ALLNETS().map(k => {
+    const p = ports[k] || {}; const n = NET[k], ses = sessionOf(k);
     const dot = !p.enabled ? 'warn' : p.online ? 'on' : 'off';
     let now = '';
     if (p.tx && p.tx_talker) now = `🔴 sendet <b>${esc(p.tx_talker.name)}</b> ${badge(p.tx_talker.source)}`;
-    else if (p.rx && act?.source === k) now = `🟣 empfängt <b>${esc(act.talker.name)}</b>`;
+    else if (p.rx && ses) now = `🟣 empfängt <b>${esc(ses.talker.name)}</b>`;
     else if (p.rx) now = '🟡 Empfang gesperrt (Bridge belegt)';
     else now = `<span style="color:var(--text-dim)">${esc(p.enabled ? (p.online ? 'bereit' : (p.state || 'offline')) : 'deaktiviert')}</span>`;
     const meta = [];
-    if (k === 'frn') { if (p.cluster) meta.push(p.cluster.on === 'master' ? 'Master' : '<span style="color:var(--amber)">Backup</span>'); if (p.access) meta.push('Zugang ' + esc(p.access)); }
+    if (ROOM[k] === 2) meta.push('<b>Raum 2</b>');
+    if (k === 'frn2' && p.net) meta.push('Raum ' + esc(p.net));
+    if (k === 'dmr2') meta.push(`TG ${esc(p.tg_rx)} · TS${esc(p.slot)} über Peer ${esc(p.peer_id)}`);
+    if (baseNet(k) === 'frn') { if (p.cluster) meta.push(p.cluster.on === 'master' ? 'Master' : '<span style="color:var(--amber)">Backup</span>'); if (p.access) meta.push('Zugang ' + esc(p.access)); }
     if (k === 'dmr') { meta.push(`Peer ${esc(p.peer_id)}`); if (p.stats) meta.push(`Pakete ⇣${p.stats.rx_pkts || 0} ⇡${p.stats.tx_pkts || 0}`); }
     if (k === 'zello') { if (p.users_online != null) meta.push(`${p.users_online} online`); }
     if (p.watchdog?.reconnects) meta.push(`🔁 ${p.watchdog.reconnects}`);
     const c = p.counters || {};
     meta.push(`⇣ ${c.rx || 0} · ⇡ ${c.tx || 0}`);
-    return `<div class="net-card ${k} ${p.tx ? 'txing' : ''} ${p.rx && act?.source === k ? 'rxing' : ''}">
+    return `<div class="net-card ${k} ${ROOM[k] === 2 ? 'room2' : ''} ${p.tx ? 'txing' : ''} ${p.rx && ses ? 'rxing' : ''}">
       <div class="nc-head">${netLogo(k, n.icon)}
         <div class="grow"><div class="nc-title"><span class="nc-dot ${dot}"></span>${n.label}</div><div class="nc-sub">${esc(p.detail || p.state || '')}</div></div>
         <div class="rt"><span class="rx ${p.rx ? 'on' : ''}">RX</span><span class="tx ${p.tx ? 'on' : ''}">TX</span></div></div>
@@ -378,7 +396,7 @@ function renderNetCards() {
   });
   const v = S.state?.vocoder;
   if (v) {
-    const q = vocQuality(v, null), dmrIn = act && (act.source === 'dmr' || (act.targets || []).includes('dmr'));
+    const q = vocQuality(v, null), dmrIn = sessions().some(dmrBusy);
     cards.push(`<div class="net-card voc ${dmrIn ? 'rxing' : ''}">
       <div class="nc-head">${netLogo('voc', '🎛️')}
         <div class="grow"><div class="nc-title"><span class="nc-dot ${v.online ? 'on' : 'off'}"></span>Vocoder</div><div class="nc-sub">${esc(v.name || v.mode)}</div></div>
@@ -393,14 +411,19 @@ function renderNetCards() {
   $$('#netGrid .nc-logo[data-k]').forEach(el => { const o = keep[el.dataset.k]; if (o) el.replaceWith(o); });
 }
 
-function renderRoom() {
-  const p = S.state?.ports?.frn; const list = p?.clients || [];
-  $('#roomCount').textContent = p?.online ? `${list.length} · ${p.net || ''}` : '';
-  if (!p?.online) { $('#roomList').innerHTML = `<div class="empty">${p?.enabled ? 'Keine FRN-Verbindung.' : 'FRN ist deaktiviert.'}</div>`; return; }
-  if (!list.length) { $('#roomList').innerHTML = '<div class="empty">Keine Stationen im Raum.</div>'; return; }
-  const activeCs = S.state.active?.source === 'frn' ? S.state.active.talker.callsign : '';
-  $('#roomList').innerHTML = `<table class="tbl"><thead><tr><th>Station</th><th>Ort</th><th>Band / Kanal</th><th>Typ</th></tr></thead><tbody>${
-    list.map(c => `<tr ${c.callsign === activeCs ? 'style="background:rgba(255,45,209,.12)"' : ''}><td><div class="lh-user">${avatar('frn', c.callsign, c.callsign)}
+function renderRoom2() {
+  const on = !!S.state?.ports?.frn2?.enabled;
+  $$('.room2-only').forEach(e => { e.hidden = !on; });
+  if (on) renderRoom('frn2', '#roomCount2', '#roomList2');
+}
+function renderRoom(key = 'frn', countSel = '#roomCount', listSel = '#roomList') {
+  const p = S.state?.ports?.[key]; const list = p?.clients || [];
+  $(countSel).textContent = p?.online ? `${list.length} · ${p.net || ''}` : '';
+  if (!p?.online) { $(listSel).innerHTML = `<div class="empty">${p?.enabled ? 'Keine FRN-Verbindung.' : 'FRN ist deaktiviert.'}</div>`; return; }
+  if (!list.length) { $(listSel).innerHTML = '<div class="empty">Keine Stationen im Raum.</div>'; return; }
+  const activeCs = sessionOf(key)?.talker.callsign || '';
+  $(listSel).innerHTML = `<table class="tbl"><thead><tr><th>Station</th><th>Ort</th><th>Band / Kanal</th><th>Typ</th></tr></thead><tbody>${
+    list.map(c => `<tr ${c.callsign === activeCs ? 'style="background:rgba(255,45,209,.12)"' : ''}><td><div class="lh-user">${avatar(key, c.callsign, c.callsign)}
       <div><div class="lh-cs">${esc(c.callsign)}${c.callsign === activeCs ? ' 🎙️' : ''}${c.muted ? ' 🔇' : ''}</div><div class="lh-name">${esc(c.name)}</div></div></div></td>
       <td>${esc(c.city)}${c.country ? ' · ' + esc(c.country) : ''}</td><td>${esc(c.band)}</td><td>${esc(c.type)}</td></tr>`).join('')}</tbody></table>`;
 }
@@ -462,8 +485,9 @@ async function loadStats() {
   let s; try { s = await api('/api/stats?range=' + S.range); } catch { return; }
   $('#s2Talks').textContent = s.talks; $('#s2Air').textContent = fmtDur(s.airtime);
   $('#s2Stations').textContent = s.stations; $('#s2Blocked').textContent = s.blocked;
-  const max = Math.max(1, ...ORDER.map(k => s.by_source[k]?.airtime || 0));
-  $('#srcBars').innerHTML = ORDER.map(k => {
+  const srcs = [...ORDER, ...ROOM2.filter(k => s.by_source[k] || S.state?.ports?.[k]?.enabled)];
+  const max = Math.max(1, ...srcs.map(k => s.by_source[k]?.airtime || 0));
+  $('#srcBars').innerHTML = srcs.map(k => {
     const d = s.by_source[k] || { talks: 0, airtime: 0 };
     return `<div class="bar-row">${badge(k)}<div class="bar"><i style="width:${d.airtime / max * 100}%;--col:var(--${k})"></i></div><div style="text-align:right;color:var(--text-dim)">${d.talks} · ${fmtDur(d.airtime)}</div></div>`;
   }).join('');
@@ -472,7 +496,7 @@ async function loadStats() {
   $('#hoursLbl').innerHTML = s.hours.map((_, i) => `<span>${i % 3 === 0 ? i : ''}</span>`).join('');
   $('#topBody').innerHTML = s.top.length ? s.top.map(t => {
     const [cs, nm] = splitName({ name: t.name, callsign: t.callsign });
-    return `<tr><td><div class="lh-user">${avatar(t.source, t.source === 'dmr' ? (t.dmr_id || '') : (t.source === 'zello' ? t.name : cs), cs)}<div><div class="lh-cs">${esc(cs)}</div><div class="lh-name">${esc(nm)}</div></div></div></td>
+    return `<tr><td><div class="lh-user">${avatar(t.source, baseNet(t.source) === 'dmr' ? (t.dmr_id || '') : (t.source === 'zello' ? t.name : cs), cs)}<div><div class="lh-cs">${esc(cs)}</div><div class="lh-name">${esc(nm)}</div></div></div></td>
       <td>${badge(t.source)}</td><td class="num">${t.talks}</td><td class="num">${fmtDur(t.airtime)}</td></tr>`;
   }).join('') : '<tr><td colspan="4" class="empty">Keine Daten im Zeitraum.</td></tr>';
 }
@@ -482,7 +506,7 @@ function kv(rows) { return `<dl class="kv">${rows.filter(r => r[1] !== undefined
 function renderNetDetails() {
   const p = S.state?.ports || {}, v = S.state?.vocoder;
   const on = (x) => !x?.enabled ? '<span class="badge warn">deaktiviert</span>' : x.online ? '<span class="badge ok">online</span>' : `<span class="badge off">${esc(x.state || 'offline')}</span>`;
-  const f = p.frn || {}, d = p.dmr || {}, z = p.zello || {};
+  const f = p.frn || {}, d = p.dmr || {}, z = p.zello || {}, f2 = p.frn2 || {}, d2 = p.dmr2 || {};
   const wd = (x) => [['Watchdog', `${x.watchdog?.reconnects || 0} Wiederverbindungen · ${x.watchdog?.wd_restarts || 0} Neuaufbauten${x.watchdog?.wd_reason ? ' (zuletzt: ' + esc(x.watchdog.wd_reason) + ')' : ''}`],
     [x.online ? 'Online seit' : 'Offline seit', (x.online ? x.watchdog?.online_since : x.watchdog?.offline_since) ? new Date((x.online ? x.watchdog.online_since : x.watchdog.offline_since) * 1000).toLocaleString(N8Kit.locale()) : '–']];
   const card = (k, title, body) => `<div><h2 class="section-header">${NET[k]?.icon || '🎛️'} ${title}</h2><div class="card">${body}</div></div>`;
@@ -499,6 +523,13 @@ function renderNetDetails() {
     card('zello', 'Zello – Channel API', kv([['Status', on(z)], ['Server', esc(z.server)], ['Kanal', esc(z.channel)], ['Konto', esc(z.username)],
       ['Kanal-Status', esc(z.channel_status)], ['Benutzer online', z.users_online ?? '–'],
       ['Durchgänge', `⇣ ${z.counters?.rx || 0} · ⇡ ${z.counters?.tx || 0}`], ...wd(z)])) +
+    (f2.enabled || d2.enabled ? card('frn2', 'Raum 2 · FRN – zweite Anmeldung', kv([['Status', on(f2)], ['Server', esc(f2.server)], ['Raum', esc(f2.net)], ['Zugang', esc(f2.access)],
+      ['Stationen im Raum', (f2.clients || []).length], ['Sende-Status', esc(f2.tx_state)],
+      ['Durchgänge', `⇣ ${f2.counters?.rx || 0} empfangen · ⇡ ${f2.counters?.tx || 0} gesendet`], ...wd(f2)])) +
+      card('dmr2', 'Raum 2 · DMR – eigene Talkgroup', kv([['Status', on(d2)], ['Verbindung', 'wie Raum 1 (' + esc(d2.server || d.server || '–') + ', Peer ' + esc(d2.peer_id) + ')'],
+        ['Zeitschlitz', 'TS' + esc(d2.slot)], ['RX-Talkgroup', `${esc(d2.tg_rx)} ${esc(d2.tg_rx_name || '')}`], ['TX-Talkgroup', `${esc(d2.tg_tx)} ${esc(d2.tg_tx_name || '')}`],
+        ['Durchgänge', `⇣ ${d2.counters?.rx || 0} · ⇡ ${d2.counters?.tx || 0}`],
+        ['Hinweis', 'DMR gibt es nur einmal (eine Verbindung, ein Vocoder): solange eine Talkgroup läuft, wartet der andere Raum.']])) : '') +
     card('voc', 'Vocoder (AMBE+2)', kv([['Status', v ? (v.online ? '<span class="badge ok">bereit</span>' : '<span class="badge off">offline</span>') : '<span class="badge warn">nicht gestartet</span>'],
       ['Betriebsart', esc(v?.name)], ['Gerät', esc(v?.product)], ['Version', esc(v?.version)],
       ['Rahmen', v ? `Encode ${v.enc} · Decode ${v.dec} · Timeouts ${v.timeouts} · Wiederholt ${v.retries ?? 0} · Neu geöffnet ${v.reopens ?? 0}` : '–'],
@@ -603,7 +634,7 @@ const SCHEMA = {
     F('frn_presence_db', 'FRN: Mitten anheben (dB, 2,2 kHz)', 'number', { step: 0.5, help: 'GSM klingt dumpf – die Präsenz macht Stimmen verständlicher, für Zello und AMBE (3 dB).' }),
     F('frn_treble_db', 'FRN: Höhen anheben (dB, ab 3 kHz)', 'number', { step: 0.5, help: 'Etwas mehr Brillanz aus dem FRN-Ton (2 dB). Zu viel macht Rauschen hörbar.' }),
   ], extra: `<div class="banner" style="margin:12px 4px 0">🎚️ <span class="grow">Kette je Durchgang: <b>Quelle → (FRN: Tiefen-Filter, Mitten, Höhen) → AGC Eingang → Verteilung → AGC Ausgang je Netz → Limiter → Netz</b>. Nach DMR folgt zusätzlich die Mitten-/Höhenanhebung vor dem Encoder (🎛️ Vocoder → Vor dem Encoder). Änderungen wirken sofort, ohne Neustart.</span></div>` },
-  frn: { title: '📻 FRN', fields: [
+  frn: { title: '📻 FRN', room: 1, fields: [
     F('enabled', 'FRN aktiv', 'bool'), F('server', 'Server'), F('port', 'Port', 'number'),
     F('backup_server', 'Backup-Server'), F('backup_port', 'Backup-Port', 'number'),
     F('cluster_auto', 'Master & Backup erkennen, Master hat Vorrang', 'bool', { help: 'Fragt das Dashboard des FRN-Servers (ADN-FRN-Server ab 2.21), wer Master und wer Backup ist. Der Master ist immer Priorität 1: nach einem Ausfall geht es zum Backup, und sobald der Master wieder läuft (3 Prüfungen im Minutentakt), zwischen zwei Durchgängen zurück zum Master. Ohne Erkennung gilt „Server“ vor „Backup-Server“.' }),
@@ -625,7 +656,7 @@ const SCHEMA = {
     <div class="card" id="frnElList"><div class="empty">lade …</div></div>
     <div class="form-actions" style="justify-content:flex-start"><button class="btn secondary" type="button" id="frnElReload">🔄 Neu laden</button>
       <a class="btn secondary" href="http://log.freeradionetwork.de:60080/error_log.php" target="_blank" rel="noopener">📋 Komplettes Fehlerprotokoll öffnen ↗</a></div>` },
-  dmr: { title: '📡 DMR', fields: [
+  dmr: { title: '📡 DMR', room: 1, fields: [
     F('enabled', 'DMR aktiv', 'bool'), F('host', 'Server (HBlink4 / FreeDMR)'), F('port', 'Port', 'number'), F('local_port', 'Eigener UDP-Port', 'number', { help: '0 = beliebiger freier Port · fest z. B. für Firewall-Regeln (alle Ports: 🔌 Ports)' }),
     F('password', 'Passwort (Passphrase)', 'password', { help: 'leer lassen = unverändert · Bei HBlink4-FreeRadioID: persönliches FreeRadioID-Passwort – mit der Server-Passphrase ist die Bridge nur Gast und darf nicht in TG 262 senden' }),
     F('peer_id', 'Peer-/Repeater-ID', 'number', { help: '7- oder 9-stellig, muss am Server erlaubt sein' }),
@@ -641,7 +672,7 @@ const SCHEMA = {
     F('rx_freq', 'RX-Frequenz (Hz)', 'number'), F('tx_freq', 'TX-Frequenz (Hz)', 'number'),
     F('latitude', 'Breite'), F('longitude', 'Länge'), F('location', 'Standort'), F('description', 'Beschreibung'), F('url', 'URL'),
   ] },
-  zello: { title: '💬 Zello', fields: [
+  zello: { title: '💬 Zello', room: 1, fields: [
     F('enabled', 'Zello aktiv', 'bool'),
     F('server', 'WebSocket-Server', 'text', { help: 'Zello: wss://zello.io/ws · Zello Work: wss://zellowork.io/ws/NETZ' }),
     F('channel', 'Kanal'), F('username', 'Benutzername'), F('password', 'Passwort', 'password', { help: 'leer lassen = unverändert' }),
@@ -655,6 +686,16 @@ const SCHEMA = {
     F('rx_timeout_ms', 'Ende-Erkennung ohne stop_stream (ms)', 'number'),
     F('rx_gain_db', 'Pegel Zello → Bridge (dB)', 'number', { step: 0.5 }), F('tx_gain_db', 'Pegel Bridge → Zello (dB)', 'number', { step: 0.5 }),
   ] },
+  room2: { title: '🧭 Überblick Raum 2', custom: renderRoom2Admin },
+  frn2: { title: '📻 FRN-Raum 2', room: 2, fields: [], extra: '' },        // Felder: wie FRN (unten aus SCHEMA.frn übernommen)
+  dmr2: { title: '📡 DMR-Talkgroup 2', room: 2, fields: [
+    F('enabled', 'Raum 2 auf DMR aktiv', 'bool', { wide: true, help: 'Nutzt die DMR-Verbindung von Raum 1 (Server, Peer-ID, Passwort, Color Code, Talker Alias) – keine zweite Anmeldung am Server nötig' }),
+    F('slot', 'Zeitschlitz', 'select', { options: [[1, 'TS1'], [2, 'TS2']], help: 'Darf derselbe wie in Raum 1 sein' }),
+    F('tg_rx', 'Empfangs-Talkgroup', 'number', { help: 'Pflicht – eine eigene TG, z. B. 9990 für den Parrot. Diese TG geht nur noch in Raum 2, nie in Raum 1.' }),
+    F('tg_tx', 'Sende-Talkgroup', 'number', { help: 'Meist dieselbe wie die Empfangs-Talkgroup' }),
+    F('src_id', 'Quell-ID für Sendungen in diese TG', 'number', { help: '0 = wie Raum 1' }),
+    F('rx_gain_db', 'Pegel DMR 2 → Bridge (dB)', 'number', { step: 0.5 }), F('tx_gain_db', 'Pegel Bridge → DMR 2 (dB)', 'number', { step: 0.5 }),
+  ], extra: `<div class="banner" style="margin:12px 4px 0">📡 <span class="grow"><b>Eine Verbindung, zwei Talkgroups:</b> Raum 2 hört auf seine eigene Talkgroup über dieselbe DMR-Verbindung wie Raum 1 (📡 DMR unter Raum 1). Weil es nur einen Vocoder gibt, läuft auf DMR immer nur ein Durchgang: spricht gerade jemand in der Haupt-TG, wartet Raum 2 – und umgekehrt (im Last Heard als „blockiert“, Grund im Ereignisprotokoll).</span></div>` },
   vocoder: { title: '🎛️ Vocoder', custom: renderVocoder },
   ids: { title: '🗂️ ID-Listen & Avatare', custom: renderIds },
   appearance: { title: '🎨 Aussehen', custom: renderAppearance },
@@ -676,8 +717,15 @@ const SCHEMA = {
   'sys-crashes': { title: '💥 Abstürze', custom: () => sysView('crashes') },
   crypto: { title: '🛡️ Verschlüsselung', custom: () => renderCrypto() },   // crosslink-crypto.js
 };
-// Admin-Menü: derselbe Baum wie in allen N8-Systemen (N8 Kit) – Betrieb · Benutzer & Zugang · Darstellung · Netz & Domains · System
-const ADMIN_GROUPS = [['betrieb', ['general', 'routes', 'audio', 'frn', 'dmr', 'zello', 'vocoder', 'ids']], ['zugang', ['users', 'sessions', 'emergency', 'audit']], ['darstellung', ['appearance', 'legal']],
+// FRN-Raum 2: dieselben Felder wie FRN in Raum 1 – nur der Schalter heißt anders, und „Passwort anfordern“ hat eine eigene Schaltfläche
+SCHEMA.frn2.fields = SCHEMA.frn.fields.map(f => f.key === 'enabled' ? F('enabled', 'Raum 2 auf FRN aktiv (zweite Anmeldung)', 'bool', { wide: true,
+  help: 'Eigenes FRN-Konto (E-Mail/Passwort), eigener Server und eigener Raum – unabhängig von Raum 1' }) : f);
+SCHEMA.frn2.extra = `<div class="banner" style="margin:12px 4px 0">🚪 <span class="grow"><b>Raum 2</b> ist ein zweiter FRN-Raum mit eigener Anmeldung, gekoppelt an eine eigene DMR-Talkgroup (📡 DMR-Talkgroup 2). Er bleibt immer unter sich: nichts aus Raum 2 geht nach Raum 1 oder Zello. Beispiel: der <b>FRN-Parrot</b> – Raum „Parrot“ wählen, TG 9990 eintragen, und DMR-Stationen hören sich über FRN selbst.</span></div>
+  <div class="banner" style="margin:12px 4px 0">🔑 <span class="grow">Für Raum 2 ein eigenes FRN-Konto verwenden – dasselbe Konto zweimal gleichzeitig lehnt der FRN-Server ab. Noch kein Passwort? Felder ausfüllen und anfordern.</span>
+    <button class="btn" type="button" id="frn2PwBtn">📧 Passwort anfordern</button></div>`;
+// Admin-Menü: derselbe Baum wie in allen N8-Systemen (N8 Kit) – Betrieb · Raum 1 · Raum 2 · Benutzer & Zugang · Darstellung · Netz & Domains · System
+const ROOM_GROUPS = { raum1: '1️⃣ Raum 1 · Haupt-TG', raum2: '2️⃣ Raum 2 · eigene TG' };
+const ADMIN_GROUPS = [['betrieb', ['general', 'routes', 'audio', 'vocoder', 'ids']], ['raum1', ['frn', 'dmr', 'zello']], ['raum2', ['room2', 'frn2', 'dmr2']], ['zugang', ['users', 'sessions', 'emergency', 'audit']], ['darstellung', ['appearance', 'legal']],
   ['netz', ['ports', 'domains']], ['system', ['system', 'sys-update', 'sys-services', 'sys-perms', 'crypto', 'sys-keepalive', 'sys-crashes', 'backup']]];
 const ADMIN_OLD = { update: 'sys-update' };
 // System → Update, Dienste, Berechtigungen & sudo, Keep-Alive: die N8-Kit-Ansichten, in allen N8-Systemen gleich
@@ -713,7 +761,7 @@ async function loadAdmin() {
   try { S.cfg = (await api('/api/admin/config')).config; } catch (e) { toast(e.message); return; }
   S.adminSec = ADMIN_OLD[S.adminSec] || S.adminSec;
   if (!SCHEMA[S.adminSec]) S.adminSec = 'general';
-  N8Kit.nav.tree($('#adminNav'), ADMIN_GROUPS.map(([g, ids]) => ({ id: g, label: N8Kit.nav.GROUPS[g], items: ids.map(id => ({ id, label: SCHEMA[id].title,
+  N8Kit.nav.tree($('#adminNav'), ADMIN_GROUPS.map(([g, ids]) => ({ id: g, label: N8Kit.nav.GROUPS[g] || ROOM_GROUPS[g], items: ids.map(id => ({ id, label: SCHEMA[id].title,
       ...(id === 'sys-crashes' && S.crashNew ? { badge: String(S.crashNew), badgeClass: 'bad' } : {}),
       ...(id === 'legal' && S.legalWarn ? { badge: '!', badgeClass: 'warn' } : {}),
       ...(id === 'crypto' && typeof DBC !== 'undefined' && DBC.st && !DBC.st.encrypted ? { badge: '!', badgeClass: 'warn' } : {}) })) })),
@@ -723,15 +771,16 @@ async function loadAdmin() {
   if (sec.custom) return sec.custom();
   renderForm(S.adminSec, sec.fields, sec.extra || '');
   if (S.adminSec === 'frn') { initRoomPick();
-    $('#frnPwBtn').onclick = requestFrnPassword; $('#frnElReload').onclick = () => loadFrnErrorlog(true); loadFrnErrorlog(); }
+    $('#frnPwBtn').onclick = () => requestFrnPassword('frn'); $('#frnElReload').onclick = () => loadFrnErrorlog(true); loadFrnErrorlog(); }
+  if (S.adminSec === 'frn2') { initRoomPick('frn2'); $('#frn2PwBtn').onclick = () => requestFrnPassword('frn2'); }
   if (S.adminSec === 'general') $('#annBtn').onclick = previewAnnounce;
 }
 
 // FRN: Raum-Auswahl aus der Raumliste des Servers (live · Dashboard · kurze Anmeldung)
 const ROOM_OTHER = '__other__';
-function initRoomPick() {
-  const sel = $('#f_frn_net'); if (!sel) return;
-  $('#frnRoomsBtn').onclick = () => loadRooms(true);
+function initRoomPick(sec = 'frn') {
+  const sel = $(`#f_${sec}_net`); if (!sel) return;
+  $(`#${sec}RoomsBtn`).onclick = () => loadRooms(true, sec);
   sel.onchange = () => {
     if (sel.value !== ROOM_OTHER) return;
     const cur = sel.dataset.prev || '';
@@ -740,16 +789,16 @@ function initRoomPick() {
     sel.value = v || cur;
   };
   sel.onfocus = () => { if (sel.value !== ROOM_OTHER) sel.dataset.prev = sel.value; };
-  ['#f_frn_server', '#f_frn_port'].forEach(q => { const el = $(q); if (el) el.addEventListener('change', () => loadRooms(true)); });
-  loadRooms(false);
+  [`#f_${sec}_server`, `#f_${sec}_port`].forEach(q => { const el = $(q); if (el) el.addEventListener('change', () => loadRooms(true, sec)); });
+  loadRooms(false, sec);
 }
-async function loadRooms(manual) {
-  const sel = $('#f_frn_net'), note = $('#frnRoomsNote'), btn = $('#frnRoomsBtn'); if (!sel) return;
-  const cur = sel.value, server = ($('#f_frn_server')?.value || '').trim(), port = ($('#f_frn_port')?.value || '').trim();
+async function loadRooms(manual, sec = 'frn') {
+  const sel = $(`#f_${sec}_net`), note = $(`#${sec}RoomsNote`), btn = $(`#${sec}RoomsBtn`); if (!sel) return;
+  const cur = sel.value, server = ($(`#f_${sec}_server`)?.value || '').trim(), port = ($(`#f_${sec}_port`)?.value || '').trim();
   note.textContent = 'Räume werden ausgelesen …'; note.className = 'room-note'; btn.disabled = true;
   try {
-    const d = await api(`/api/admin/frn/rooms?server=${encodeURIComponent(server)}&port=${encodeURIComponent(port)}`);
-    if ($('#f_frn_net') !== sel) return;
+    const d = await api(`/api/admin/frn/rooms?server=${encodeURIComponent(server)}&port=${encodeURIComponent(port)}${sec === 'frn2' ? '&room=2' : ''}`);
+    if ($(`#f_${sec}_net`) !== sel) return;
     const rooms = d.rooms || [];
     const names = rooms.map(r => r.name);
     const opts = rooms.map(r => [r.name, r.name + (r.clients != null ? `  · ${r.clients} ${r.clients === 1 ? 'Station' : 'Stationen'}` : '')]);
@@ -769,7 +818,7 @@ function fieldHtml(sec, f, val) {
   if (f.type === 'bool') return `<div class="field ${f.wide ? 'wide' : ''}"><label class="switch"><input type="checkbox" id="${id}" ${val ? 'checked' : ''}><span></span>${esc(f.label)}</label>${help}</div>`;
   let input;
   if (f.type === 'room') input = `<div class="room-pick"><select id="${id}"><option value="${esc(val)}" selected>${esc(val || '– Raum wählen –')}</option></select>
-    <button class="btn secondary" type="button" id="frnRoomsBtn" title="Räume vom FRN-Server auslesen">🔄</button></div><small id="frnRoomsNote" class="room-note">Räume werden ausgelesen …</small>`;
+    <button class="btn secondary" type="button" id="${sec}RoomsBtn" title="Räume vom FRN-Server auslesen">🔄</button></div><small id="${sec}RoomsNote" class="room-note">Räume werden ausgelesen …</small>`;
   else if (f.type === 'select') input = `<select id="${id}">${f.options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   else if (f.type === 'textarea') input = `<textarea id="${id}" placeholder="${val === '********' ? 'gesetzt – leer lassen = unverändert' : ''}">${val === '********' ? '' : esc(val)}</textarea>`;
   else if (f.type === 'json') input = `<textarea id="${id}">${esc(JSON.stringify(val, null, 2))}</textarea>`;
@@ -806,15 +855,54 @@ $('#restartNowBtn').addEventListener('click', async () => {
 
 function renderRoutes() {
   const r = S.cfg.routes;
-  const cells = ORDER.map(src => `<div class="rl">${badge(src)} →</div>` + ORDER.map(dst => src === dst ? '<div class="cell" style="color:var(--text-dim)">—</div>' :
-    `<div class="cell"><label class="switch"><input type="checkbox" id="r_${src}_${dst}" ${r[src + '_' + dst] ? 'checked' : ''}><span></span></label></div>`).join('')).join('');
+  const matrix = keys => `<div class="route-matrix" style="--n:${keys.length}"><div></div>${keys.map(k => `<div class="rh">${NET[k].label}</div>`).join('')}${
+    keys.map(src => `<div class="rl">${badge(src)} →</div>` + keys.map(dst => src === dst ? '<div class="cell" style="color:var(--text-dim)">—</div>' :
+      `<div class="cell"><label class="switch"><input type="checkbox" id="r_${src}_${dst}" ${r[src + '_' + dst] ? 'checked' : ''}><span></span></label></div>`).join('')).join('')}</div>`;
   $('#adminBody').innerHTML = `<p style="padding:10px 4px 0;color:var(--text-dim);font-size:13px">Welche Quelle wird in welches Netz übertragen? Änderungen wirken sofort.</p>
-    <div class="route-matrix"><div></div>${ORDER.map(k => `<div class="rh">${NET[k].label}</div>`).join('')}${cells}</div>
+    <h2 class="section-header">1️⃣ Raum 1 · Haupt-TG</h2>
+    ${matrix(ORDER)}
+    <h2 class="section-header">2️⃣ Raum 2 · eigene TG</h2>
+    <p style="padding:0 4px;color:var(--text-dim);font-size:13px">Raum 2 bleibt unter sich: FRN-Raum 2 ⇄ DMR-Talkgroup 2. ${S.cfg.frn2?.enabled || S.cfg.dmr2?.enabled ? '' : 'Raum 2 ist ausgeschaltet – einschalten unter 2️⃣ Raum 2.'}</p>
+    ${matrix(ROOM2)}
     <div class="form-actions"><button class="btn" id="saveBtn">💾 Speichern</button></div>`;
   $('#saveBtn').onclick = async () => {
     const vals = {}; for (const s of ORDER) for (const d of ORDER) if (s !== d) vals[s + '_' + d] = $(`#r_${s}_${d}`).checked;
+    vals.frn2_dmr2 = $('#r_frn2_dmr2').checked; vals.dmr2_frn2 = $('#r_dmr2_frn2').checked;
     await api('/api/admin/config', { method: 'POST', body: { routes: vals } }); toast('✅ Routing gespeichert');
   };
+}
+
+/* 🧭 Raum 2 – Überblick: wie Raum 2 läuft, Zustand beider Seiten, Schnellstart mit dem FRN-Parrot */
+function renderRoom2Admin() {
+  const c2 = S.cfg.frn2 || {}, d2 = S.cfg.dmr2 || {}, d1 = S.cfg.dmr || {}, r = S.cfg.routes || {};
+  const p = S.state?.ports || {}, pf = p.frn2 || {}, pd = p.dmr2 || {};
+  const st = x => !x.enabled ? '<span class="badge warn">aus</span>' : x.online ? '<span class="badge ok">online</span>' : `<span class="badge off">${esc(x.state || 'offline')}</span>`;
+  const tg = (n) => Number(n) ? `TG ${esc(n)}` : '<span style="color:var(--amber)">TG fehlt</span>';
+  const node = (cls, icon, t, sub, badgeHtml) => `<div class="r2-node ${cls}"><div class="r2-ic">${icon}</div><b>${t}</b><small>${sub}</small>${badgeHtml || ''}</div>`;
+  const arrow = (a, b) => `<div class="r2-arrow"><span class="${r[a] ? 'on' : ''}" title="${a.replace('_', ' → ')}">→</span><span class="${r[b] ? 'on' : ''}" title="${b.replace('_', ' → ')}">←</span></div>`;
+  $('#adminBody').innerHTML = `
+    <p style="padding:10px 4px 0;color:var(--text-dim);font-size:13px">Neben der Haupt-TG (Raum 1: FRN ⇄ DMR ⇄ Zello) kann der Crosslink einen <b>zweiten FRN-Raum mit eigener FRN-Anmeldung</b> an eine <b>zweite DMR-Talkgroup</b> koppeln. Beide Räume laufen unabhängig – nur DMR ist gemeinsam (eine Verbindung, ein Vocoder).</p>
+    <div class="r2-flow">
+      ${node('frn2', '📻', 'FRN-Raum 2', `${esc(c2.net || 'kein Raum gewählt')}<br>${esc(c2.server || '–')} · ${esc(c2.callsign || '')}`, st(pf))}
+      ${arrow('frn2_dmr2', 'dmr2_frn2')}
+      ${node('xl', '🔀', 'N8 Crosslink', 'Raum 2')}
+      ${arrow('frn2_dmr2', 'dmr2_frn2')}
+      ${node('dmr2', '📡', 'DMR-Talkgroup 2', `${tg(d2.tg_rx)} · TS${esc(d2.slot || 2)}<br>über ${esc(d1.host || '–')}`, st(pd))}
+    </div>
+    <h2 class="section-header">🦜 Beispiel: FRN-Parrot für DMR</h2>
+    <ol class="r2-steps">
+      <li><b>📻 FRN-Raum 2</b>: „Raum 2 auf FRN aktiv“ einschalten, ein <b>eigenes FRN-Konto</b> (E-Mail/Passwort) eintragen und als Raum den Raum mit dem Parrot wählen (z. B. „Parrot“), speichern.</li>
+      <li><b>📡 DMR-Talkgroup 2</b>: „Raum 2 auf DMR aktiv“ einschalten, eine eigene Talkgroup eintragen (z. B. <b>9990</b>), speichern.</li>
+      <li>Bridge neu starten (Hinweisbalken oben). Im Dashboard erscheinen <b>FRN 2</b> und <b>DMR 2</b>.</li>
+      <li>Am Funkgerät TG 9990 wählen und kurz sprechen: der Crosslink gibt es in den FRN-Raum 2, der Parrot spielt es zurück, und du hörst dich auf TG 9990 – mit Pegel, Spektrum und Last Heard im Dashboard.</li>
+    </ol>
+    <div class="form-actions" style="justify-content:flex-start">
+      <button class="btn" type="button" id="r2GoFrn">📻 FRN-Raum 2 einrichten</button>
+      <button class="btn secondary" type="button" id="r2GoDmr">📡 DMR-Talkgroup 2 einrichten</button>
+      <button class="btn secondary" type="button" id="r2GoRoutes">🔀 Routing</button></div>`;
+  $('#r2GoFrn').onclick = () => { S.adminSec = 'frn2'; loadAdmin(); };
+  $('#r2GoDmr').onclick = () => { S.adminSec = 'dmr2'; loadAdmin(); };
+  $('#r2GoRoutes').onclick = () => { S.adminSec = 'routes'; loadAdmin(); };
 }
 
 function renderVocoder() {
@@ -1125,10 +1213,10 @@ async function loadFrnErrorlog(force) {
 }
 
 /* ---------- FRN: Passwort anfordern ---------- */
-async function requestFrnPassword() {
-  const v = {};
+async function requestFrnPassword(sec = 'frn') {
+  const v = sec === 'frn2' ? { room: 2 } : {};
   for (const k of ['callsign', 'op_name', 'email', 'band', 'description', 'country', 'city', 'sysman_server', 'sysman_port']) {
-    const el = $(`#f_frn_${k}`); if (el) v[k] = el.value.trim();
+    const el = $(`#f_${sec}_${k}`); if (el) v[k] = el.value.trim();
   }
   const miss = [['callsign', 'Rufzeichen'], ['op_name', 'Name'], ['email', 'E-Mail'], ['band', 'Band/Kanal'], ['country', 'Land'], ['city', 'Ort']].filter(([k]) => !v[k]).map(([, l]) => l);
   if (miss.length) return statusPopup('err', 'Angaben fehlen', 'Bitte ausfüllen: ' + miss.join(', '));

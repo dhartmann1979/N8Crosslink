@@ -18,6 +18,7 @@ N8 Crosslink förbinder FRN, DMR och Zello till ett gemensamt radionät. Denna g
 8. [Uppdatera](#8-uppdatera)
 9. [Säkerhetskopiera och börja om](#9-säkerhetskopiera-och-börja-om)
 10. [Kryptera databasen](#10-kryptera-databasen)
+11. [Andra rum med egen talkgroup](#11-andra-rum-med-egen-talkgroup)
 
 ## 1. Installera
 
@@ -47,13 +48,13 @@ Uppe till höger öppnar **🌐 SV ▾** ① språkmenyn ② med nio språk. Val
 
 <p align="center"><img src="../img/sv/frn.webp" alt="Anslut FRN" width="100%"></p>
 
-I adminområdet under **📡 Drift → 📻 FRN** ① anger du server, port, e-post och FRN-lösenord ②. **Rummet** väljer du i listan som läses direkt från FRN-servern. Inget FRN-lösenord än? Det kan begäras hos SystemManager här.
+I adminområdet under **1️⃣ Rum 1 · huvud-TG → 📻 FRN** ① anger du server, port, e-post och FRN-lösenord ②. **Rummet** väljer du i listan som läses direkt från FRN-servern. Inget FRN-lösenord än? Det kan begäras hos SystemManager här.
 
 ## 5. Anslut DMR
 
 <p align="center"><img src="../img/sv/dmr.webp" alt="Anslut DMR" width="100%"></p>
 
-Under **📡 DMR** ① finns DMR-server, peer-ID, lösenord och talkgroups ②. Med HBlink4-FreeRadioID är lösenordet ditt personliga FreeRadioID-lösenord – med serverns lösenfras är bryggan bara gäst och får inte sända på alla talkgroups.
+Under **1️⃣ Rum 1 · huvud-TG → 📡 DMR** ① finns DMR-server, peer-ID, lösenord och talkgroups ②. Med HBlink4-FreeRadioID är lösenordet ditt personliga FreeRadioID-lösenord – med serverns lösenfras är bryggan bara gäst och får inte sända på alla talkgroups.
 
 ## 6. Ställ in routningen
 
@@ -84,6 +85,15 @@ Under **🖥️ System → 💾 Säkerhetskopiera och börja om** ① skapar du 
 <p align="center"><img src="../img/en/dbcrypt.webp" alt="Kryptera databasen" width="100%"></p>
 
 Under **🖥️ System → 🛡️ Kryptering** ① startar en superadmin guiden ②: skapa ett salt (eller en egen fras), skriv ner det, skriv det igen, bekräfta med superadmin-lösenordet. Tjänsten startar om och krypterar databasen med SQLCipher (AES-256). **Saltet sparas ingenstans** – förvara det säkert. Nedanför ser du hur varje anslutning till de andra N8-systemen är skyddad. Vid en ny installation frågar installationsprogrammet direkt.
+
+
+## 11. Andra rum med egen talkgroup
+
+<p align="center"><img src="../img/sv/room2.webp" alt="Andra rum med egen talkgroup" width="100%"></p>
+
+Under **2️⃣ Rum 2 · egen TG** ① kopplar du ett **andra FRN-rum med egen FRN-inloggning** till en **andra DMR-talkgroup** ② – utöver huvud-TG. Rum 2 håller sig för sig själv (inget går till rum 1 eller Zello); DMR använder samma anslutning, så ett rum väntar medan det andra pratar på DMR.
+
+**Exempel FRN-papegoja:** i **📻 FRN-rum 2** anger du ett eget FRN-konto och väljer rummet ”Parrot”, i **📡 DMR-talkgroup 2** anger du t.ex. TG **9990**, starta om bryggan. Prata på TG 9990 – papegojan spelar upp dig igen, och instrumentpanelen visar hela vägen (DMR 2 → FRN 2 → DMR 2) med nivå och spektrum.
 
 ---
 

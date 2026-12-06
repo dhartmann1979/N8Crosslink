@@ -1,0 +1,42 @@
+//! Numeric constants of the encoder (bit patterns of the C++ hex floats: the output depends on their exact values).
+
+pub const TINY: f32 = f32::from_bits(0x2b8cbccc); // 0x1.197998p-40 1e-12: energy floor added before divisions and logs
+pub const MINUS_TINY: f32 = f32::from_bits(0xab8cbccc); // -0x1.197998p-40 -1e-12
+pub const AMPLITUDE_FLOOR: f32 = f32::from_bits(0x3089705f); // 0x1.12e0bep-30 1e-9: added to an amplitude before its log2
+pub const ENERGY_FLOOR: f32 = f32::from_bits(0x26901d7d); // 0x1.203afap-50 1e-15
+pub const HUGE: f32 = f32::from_bits(0x7f61b1e6); // 0x1.c363ccp+127 3e38: "no candidate yet" for minimum searches
+pub const MINUS_HUGE: f32 = f32::from_bits(0xff61b1e6); // -0x1.c363ccp+127 -3e38
+pub const VERY_LARGE: f32 = f32::from_bits(0x7149f2ca); // 0x1.93e594p+99 1e30
+pub const VERY_NEGATIVE: f32 = f32::from_bits(0xf149f2ca); // -0x1.93e594p+99 -1e30: start value of maximum searches
+pub const DB_PER_LOG2: f32 = f32::from_bits(0x4040a8c1); // 0x1.815182p+1 10 log10(2): log2 energy to dB
+pub const TWO_PI: f32 = f32::from_bits(0x40c90fdb); // 0x1.921fb6p+2
+pub const INV_SQRT2: f32 = f32::from_bits(0x3f3504f3); // 0x1.6a09e6p-1 high-pass design: 1 / sqrt(2)
+pub const HALF_INV_SQRT2: f32 = f32::from_bits(0x3eb504f3); // 0x1.6a09e6p-2 shape basis: scale of the pair difference
+pub const OCTAVE_MATCH: f32 = f32::from_bits(0x3d75c28f); // 0x1.eb851ep-5 0.06: log2 distance accepted as "one octave below"
+pub const FLOOR_CREEP: f32 = f32::from_bits(0x3d4ccccd); // 0x1.99999ap-5 0.05 dB: noise floor rise per frame
+pub const HZ_TO_VOICING_BAND: f32 = f32::from_bits(0x3b03126f); // 0x1.0624dep-9 0.002: Hz to the 500 Hz voicing bands
+pub const ONE_SEVENTH: f32 = f32::from_bits(0x3e124925); // 0x1.24924ap-3 1/7
+pub const TWO_SEVENTHS: f32 = f32::from_bits(0x3e924925); // 0x1.24924ap-2 2/7
+pub const VOICING_COST_FLOOR: f32 = f32::from_bits(0x3ca3d70a); // 0x1.47ae14p-6 0.02: cost of a voiced band that fits
+pub const COMPENSATION_FLOOR: f32 = f32::from_bits(0x358637bd); // 0x1.0c6f7ap-20 1e-6
+pub const LEVEL_FEATURE_SCALE: f32 = f32::from_bits(0x3dcccccd); // 0x1.99999ap-4 0.1: level (dB) as a pitch-net feature
+pub const OCTAVE_JUMP_SCALE: f32 = f32::from_bits(0x40d55555); // 0x1.aaaaaap+2 6.6667: log2 distance minus one octave, scaled
+pub const OCTAVE_JUMP_EXPONENT: f32 = f32::from_bits(0xbfb8aa3b); // -0x1.715476p+0 -1/ln 2: Gaussian of the octave-jump cost
+pub const OCTAVE_LOOKBACK_TOLERANCE: f32 = f32::from_bits(0x3da3d70a); // 0x1.47ae14p-4 0.08: log2 distance
+pub const HIGH_SHAPE_START: f32 = f32::from_bits(0x3f0ccccd); // 0x1.19999ap-1 0.55: share of the harmonics where the high weight starts
+pub const MINUS_HIGH_SHAPE_START: f32 = f32::from_bits(0xbf0ccccd); // -0x1.19999ap-1
+pub const HIGH_SHAPE_SCALE: f32 = f32::from_bits(0x400e38e4); // 0x1.1c71c8p+1 2.2222 = 1 / (1 - 0.55)
+pub const RESCORE_DISTANCE_FLOOR: f32 = f32::from_bits(0x358637bd); // 0x1.0c6f7ap-20 1e-6
+pub const RESCORE_BAND_FLOOR: f32 = f32::from_bits(0x1e3ce508); // 0x1.79ca1p-67 1e-20
+pub const HIGH_PASS_FLUSH: f32 = f32::from_bits(0x0da24260); // 0x1.4484cp-100 1e-30: high-pass state below this is flushed to 0
+pub const STARTUP_AMPLITUDE: f32 = f32::from_bits(0xc1400000); // -0x1.8p+3 -12: log2 amplitudes of the frames before the first
+pub const INITIAL_PREVIOUS_FUNDAMENTAL: f32 = f32::from_bits(0x3c23d70a); // 0x1.47ae14p-7 0.01
+pub const TONE_FUNDAMENTAL: f32 = f32::from_bits(0x3d000000); // 0x1p-5 1/32: fundamental of the fixed-pitch (silence) frame
+pub const NET_INPUT_SCALE: f32 = f32::from_bits(0x4176602f); // 0x1.ecc05ep+3
+pub const NET_LAYER1_SCALE: f32 = f32::from_bits(0x3d850008); // 0x1.0a001p-4
+pub const NET_LAYER2_SCALE: f32 = f32::from_bits(0x3e48c024); // 0x1.918048p-3
+pub const NET_LAYER3_SCALE: f32 = f32::from_bits(0x3e0ef7dd); // 0x1.1defbap-3
+pub const NET_HIDDEN1_SCALE: f32 = f32::from_bits(0x40a33a3a); // 0x1.467474p+2 hidden layer 1 output to int8
+pub const NET_HIDDEN2_SCALE: f32 = f32::from_bits(0x40e532a3); // 0x1.ca6546p+2 hidden layer 2 output to int8
+pub const LOG2_E: f32 = f32::from_bits(0x3fb8aa3b); // 0x1.715476p+0
+pub const LN2: f32 = f32::from_bits(0x3f317218); // 0x1.62e43p-1

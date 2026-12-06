@@ -602,3 +602,7 @@ tr.perm-ok td:last-child { color: var(--text-dim); }
   .r2-flow { grid-template-columns: 1fr; }
   .r2-arrow { flex-direction: row; gap: 14px; transform: rotate(90deg); justify-self: center; }
 }
+
+/* ⚖️ 1.39: Abstand in der Fußzeile – „GitHub·Impressum“ klebte zusammen (N8 Legal hängt die Links ohne Leerzeichen an) */
+footer > .ft-sep, .site-footer > .ft-sep { margin: 0 .4em; }
+footer .n8legal-links, .site-footer .n8legal-links { display: inline-flex; gap: .4em; align-items: baseline; flex-wrap: wrap; }

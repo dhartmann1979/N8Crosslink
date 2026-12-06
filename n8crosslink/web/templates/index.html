@@ -34,7 +34,7 @@
   <link rel="stylesheet" href="/static/n8-light.css?v={{ version }}">
   <link rel="stylesheet" href="/static/n8-kit.css?v={{ version }}">
   <script src="/static/n8-theme.js?v={{ version }}"></script>
-  <script>N8Theme.apply({{ theme|tojson }});</script>
+  <script src="/static/theme-boot.js?v={{ version }}" data-theme='{{ theme|tojson }}'></script>
   <script src="/static/n8-kit.js?v={{ version }}"></script>
   <script src="/static/n8-legal.js?v={{ version }}"></script>
   <script src="/static/n8-emergency.js?v={{ version }}"></script>
@@ -250,10 +250,6 @@
 <div class="toast" id="toast"></div>
 <script src="/static/crosslink.js?v={{ version }}"></script>
 <script src="/static/crosslink-crypto.js?v={{ version }}"></script>
-<script>
-  // N8 Kit: DE | EN neben Links und Anmeldung (derselbe Umschalter auf allen N8schicht-Seiten)
-  N8Kit.langSwitch(document.querySelector('header .hdr-right'), { before: document.getElementById('userArea') });
-  N8Kit.ticker({ src: '/api/n8/ticker' });   // 📰 N8 Kit 1.7: Schlagzeilen des N8-Portals unter der Kopfzeile (über diesen Server geholt)
-</script>
+<script src="/static/crosslink-boot.js?v={{ version }}"></script>
 </body>
 </html>

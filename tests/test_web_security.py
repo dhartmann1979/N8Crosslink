@@ -100,7 +100,8 @@ def test_csrf_header_bruteforce_and_default_password():
     b2.db.set_user(DEFAULT_USER, DEFAULT_PASSWORD, "superadmin")
     assert c2.post("/api/login", json={"username": DEFAULT_USER, "password": DEFAULT_PASSWORD}).status_code == 200
     assert c2.post("/api/admin/theme", json={"theme": {"preset": "ocean"}}).status_code == 403
-    assert c2.patch(f"/api/admin/users/{DEFAULT_USER}", json={"password": "ein-neues-passwort"}).status_code == 200
+    assert c2.patch(f"/api/admin/users/{DEFAULT_USER}", json={"password": "ein-neues-passwort",
+                                                                  "current_password": DEFAULT_PASSWORD}).status_code == 200
     assert c2.post("/api/admin/theme", json={"theme": {"preset": "ocean"}}).status_code == 200
 
 

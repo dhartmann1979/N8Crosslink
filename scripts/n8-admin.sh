@@ -63,7 +63,7 @@ APP=""; SVC_USER=""; STATE_DIR=""
 n8_layout() { :; }; n8_post_update() { :; }; n8_sudo_extra() { :; }; n8_check_extra() { :; }; n8_fix_extra() { :; }; n8_keepalive_extra() { :; }; n8_restart() { n8_restart_changed; }
 # shellcheck source=/dev/null
 . "$CONF"
-unit_val() { sed -n "s/^$2=//p" "/etc/systemd/system/$1" 2>/dev/null | head -1; }
+unit_val() { sed -n "s/^$2=//p" "/etc/systemd/system/$1" 2>/dev/null | head -1 || true; }   # || true: Unit fehlt bei Neuinstallation (pipefail)
 [[ -n "$APP" ]] || APP="$(unit_val "$N8_MAIN_UNIT" WorkingDirectory)"; [[ -n "$APP" ]] || APP="$(dirname "$HERE")"
 [[ -n "$SVC_USER" ]] || SVC_USER="$(unit_val "$N8_MAIN_UNIT" User)"; [[ -n "$SVC_USER" ]] || SVC_USER="$N8_ID"
 n8_layout
@@ -86,7 +86,7 @@ as_svc() {
     else runuser -u "$SVC_USER" -- "$@"; fi
   else "$@"; fi
 }
-svc_own() { id "$SVC_USER" &>/dev/null || return 0; chown -h "$SVC_USER:$SVC_USER" "$@" 2>/dev/null; return 0; }   # svc_own DATEI …
+svc_own() { id "$SVC_USER" &>/dev/null || return 0; chown -h "$SVC_USER:$SVC_USER" "$@" 2>/dev/null || true; return 0; }   # || true: set -e, fehlende Dateien (Neuinstallation)   # svc_own DATEI …
 svc_put() { as_svc tee "$1" >/dev/null; }              # svc_put DATEI < inhalt
 svc_add() { as_svc tee -a "$1" >/dev/null; }           # svc_add DATEI < zeile
 
@@ -264,7 +264,7 @@ setup_crashwatch() {
   svc_own "$STATE_DIR" "$STATE_DIR/crash" "$STATE_DIR/crashwatch.json"
   as_svc mkdir -p "$STATE_DIR/crash" 2>/dev/null || mkdir -p "$STATE_DIR/crash"
   printf '{"version": 1, "time": %s, "units": [%s]}\n' "$(date +%s)" "$js" | svc_put "$STATE_DIR/crashwatch.json"
-  as_svc chmod 644 "$STATE_DIR/crashwatch.json" 2>/dev/null; as_svc chmod 750 "$STATE_DIR/crash" 2>/dev/null; svc_own "$STATE_DIR/crash"
+  as_svc chmod 644 "$STATE_DIR/crashwatch.json" 2>/dev/null || true; as_svc chmod 750 "$STATE_DIR/crash" 2>/dev/null || true; svc_own "$STATE_DIR/crash"
   ok "Absturz-Wächter eingerichtet ($n Dienste: $(crash_units | tr '\n' ' '))"
 }
 # crash_record UNIT ART URSACHE QUELLE NEUGESTARTET [mit-Journal 0/1] – Befund schreiben (JSON sicher über python3)
@@ -417,7 +417,7 @@ PY
 }
 crash_own() {   # Befunde gehören dem Dienstbenutzer (das Webinterface markiert sie als gelesen), nur für ihn lesbar
   id "$SVC_USER" &>/dev/null || return 0
-  chown -R -P -h "$SVC_USER:$SVC_USER" "$STATE_DIR/crash" 2>/dev/null; svc_own "$STATE_DIR/crashes.jsonl"
+  chown -R -P -h "$SVC_USER:$SVC_USER" "$STATE_DIR/crash" 2>/dev/null || true; svc_own "$STATE_DIR/crashes.jsonl"
   as_svc chmod 750 "$STATE_DIR/crash" 2>/dev/null
   as_svc find "$STATE_DIR/crashes.jsonl" "$STATE_DIR/crash" -maxdepth 1 -type f \( -name crashes.jsonl -o -name '*.log' \) -exec chmod 640 {} + 2>/dev/null
   return 0
@@ -563,7 +563,7 @@ check_perms() {
   [[ -d "$APP" ]] || { ck bad prog "$APP fehlt"; return 0; }
   prune_args
   n=$(find "$APP" "${PRUNE[@]}" ! -type l \( ! -user root -o ! -group "$N8_APP_GROUP" -o -perm /022 \) -print 2>/dev/null | wc -l)
-  first=$(find "$APP" "${PRUNE[@]}" ! -type l \( ! -user root -o ! -group "$N8_APP_GROUP" -o -perm /022 \) -print 2>/dev/null | head -1)
+  first=$(find "$APP" "${PRUNE[@]}" ! -type l \( ! -user root -o ! -group "$N8_APP_GROUP" -o -perm /022 \) -print 2>/dev/null | head -1 || true)   # || true: SIGPIPE/pipefail
   (( n == 0 )) && ck ok prog "Programm $APP gehört root und ist für den Dienst schreibgeschützt" \
                || ck bad prog "$n Programmdateien gehören nicht root:$N8_APP_GROUP oder sind beschreibbar (z. B. ${first#$APP/})"
   for f in "$SELF" "$APP"/scripts/*.sh "$APP"/*.sh; do [[ -f "$f" ]] && [[ "$(stat -c %a "$f")" != 755 ]] && ck bad prog "${f#$APP/} nicht 755"; done
@@ -972,7 +972,7 @@ do_keepalive() {
   svc_own "$STATE_DIR/keepalive.hold" "$STATE_DIR/keepalive.log" "$STATE_DIR/keepalive.json"
   as_svc mkdir -p "$STATE_DIR/keepalive.hold" 2>/dev/null || true
   install -d -o root -g root -m 0700 "$KA_PRIV"
-  [[ -L "$STATE_DIR/keepalive.state" ]] || { [[ -f "$STATE_DIR/keepalive.state" && ! -f "$KA_ST" ]] && as_svc cat "$STATE_DIR/keepalive.state" > "$KA_ST" 2>/dev/null; }
+  [[ -L "$STATE_DIR/keepalive.state" ]] || { [[ -f "$STATE_DIR/keepalive.state" && ! -f "$KA_ST" ]] && as_svc cat "$STATE_DIR/keepalive.state" > "$KA_ST" 2>/dev/null || true; }
   rm -f "$STATE_DIR/keepalive.state"
   local done_units=""
   local st="$KA_ST" now ent u kind tgt label act healthy why fails last hour n rows="" sep="" allok=1 restarted=0
@@ -1070,7 +1070,7 @@ do_keepalive() {
   if [[ -f "$STATE_DIR/keepalive.log" ]] && (( $(as_svc cat "$STATE_DIR/keepalive.log" 2>/dev/null | wc -l) > 600 )); then
     as_svc bash -c 'tail -400 "$1" > "$1.tmp" && mv -f "$1.tmp" "$1"' _ "$STATE_DIR/keepalive.log" 2>/dev/null
   fi
-  as_svc chmod 644 "$STATE_DIR/keepalive.log" "$STATE_DIR/keepalive.json" 2>/dev/null; chmod 600 "$st" 2>/dev/null
+  as_svc chmod 644 "$STATE_DIR/keepalive.log" "$STATE_DIR/keepalive.json" 2>/dev/null || true; chmod 600 "$st" 2>/dev/null || true
   return 0
 }
 ka_write() {   # ka_write zeit modus zeilen [netz heartbeat neustarts]

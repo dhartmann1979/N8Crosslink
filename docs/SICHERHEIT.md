@@ -30,7 +30,27 @@ N8_API_DOCS=1 /opt/n8crosslink/venv/bin/python -m n8crosslink
 
 Der Header `server: uvicorn` wird **nicht** mehr gesendet.
 
-`'unsafe-inline'` ist für Skripte noch erlaubt, weil die Seiten Klick-Handler direkt im HTML haben. Deshalb ist das Escapen (nächster Abschnitt) die eigentliche Schutzschicht gegen XSS; die CSP sorgt dafür, dass ein Angreifer keine **fremden** Skripte nachladen und keine Daten an fremde Server schicken kann.
+**Seit 1.39 ohne `'unsafe-inline'` für Skripte:** `script-src 'self'` – der Browser führt nur Skripte aus, die als Datei von
+Crosslink kommen. Die Seiten haben keine Inline-Skripte und keine Inline-Handler (`onclick`, `onload`, `onerror` …) mehr: das
+Farbschema kommt als JSON in `data-theme` an `static/theme-boot.js`, der Start der Kopfzeile steht in `static/crosslink-boot.js`,
+Avatare und Netz-Logos melden sich über `data-load`/`data-err`. Gelangt jemals HTML in die Seite (Rufzeichen, Talker Alias,
+Zello-Name), läuft darin enthaltener Code nicht – eine zweite Schutzschicht neben dem Escapen (nächster Abschnitt).
+`n8_security.py` bleibt die gemeinsame Datei aller N8-Systeme; Crosslink verschärft die Regel in `web/server.py` (`csp=CSP`).
+
+### 🔌 Live-Verbindung nur von der eigenen Seite (seit 1.39)
+
+Die Live-Verbindung (`/ws`) und das Mithören (`/ws/audio`) prüfen den `Origin` des Browsers: er muss zum aufgerufenen
+Rechnernamen passen (Port egal, damit es hinter nginx funktioniert). Eine **fremde Webseite wird abgewiesen** (WebSocket-Close
+`4403`) – Schutz gegen Cross-Site WebSocket Hijacking. Werkzeuge ohne `Origin` (kein Browser) bekommen nur die öffentliche Sicht
+ohne IPs und Ports; Mithören geht nur angemeldet und nur von der eigenen Seite.
+
+Jede Live-Meldung wird je Sicht (angemeldet/öffentlich) nur **einmal** in JSON verwandelt und an alle Browser verteilt. Nimmt
+ein Browser 5 Sekunden lang nichts ab (hängendes Handy, schlechtes WLAN), wird er getrennt und verbindet sich von selbst neu.
+
+### 📰 Portal-Feed
+
+`POST /api/n8/feed` nimmt höchstens **256 KB** an und entschlüsselt die Anfragen **nacheinander** – jede kostet ein scrypt mit
+16 MB Speicher, auch eine mit falschem Schlüssel. Viele gleichzeitige Anfragen können Crosslink so nicht lahmlegen.
 
 ### Daten aus den Netzen
 
@@ -84,7 +104,7 @@ Seit dem Sicherheits-Update im November 2026 läuft in allen N8-Systemen derselb
 | Seitenaufrufe | 600 pro Minute | `429` |
 | Anmelde-Versuche (POST an Login/Setup) | 30 pro Minute | `429` |
 | WebSocket-Verbindungen | 60 neue pro Minute, höchstens 24 gleichzeitig | Verbindung wird abgelehnt |
-| Größe einer Anfrage | 64 MB | `413 Payload Too Large` |
+| Größe einer Anfrage | 4 MB (seit 1.39; *Backup einspielen* 64 MB, Vocoder-Vorschau mit WAV 12 MB, Zello-Avatar 8 MB) – auch ohne Längenangabe gezählt | `413 Payload Too Large` |
 
 Dazu kommt die **Login-Sperre**: 5 Fehlversuche für denselben Benutzernamen oder 10 Fehlversuche von derselben IP innerhalb von
 15 Minuten sperren für 15 Minuten (`429`, mit Hinweis in der Anmeldemaske). Eine erfolgreiche Anmeldung setzt den Zähler zurück.

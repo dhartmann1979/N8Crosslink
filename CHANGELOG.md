@@ -2,6 +2,59 @@
 
 Alle Änderungen an N8 Crosslink. Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.39.0] – 2026-12-06
+
+### 🛡️ Härtung wie im N8-HotSpot – strenge Content-Security-Policy, WebSocket nur von der eigenen Seite
+
+Die Sicherheitsfixes aus N8-HotSpot 3.0–3.5 sind jetzt auch in N8 Crosslink.
+
+**🛡️ Kein Inline-Code mehr – `script-src 'self'`**
+- Die Weboberfläche läuft mit einer Content-Security-Policy **ohne `'unsafe-inline'`** für Skripte. Der Browser führt nur noch
+  Skripte aus, die als Datei von Crosslink kommen. Sollte jemals HTML in die Seite gelangen (Rufzeichen, Talker Alias,
+  Zello-Name), läuft darin enthaltener Code nicht – eine zweite Schutzschicht neben dem Escapen.
+- Das Farbschema kam als Inline-Skript in die Seite; jetzt als JSON in `data-theme` an der neuen Datei `static/theme-boot.js`.
+  Das Skript am Seitenende (Sprachumschalter, Schlagzeilen) steht in `static/crosslink-boot.js`.
+- Avatare und Netz-Logos nutzten `onload`/`onerror` im HTML; jetzt `data-load="ok"` / `data-err="remove"` mit einem
+  gemeinsamen Verteiler in `static/crosslink.js`.
+- `n8_security.py` bleibt die gemeinsame Datei aller N8-Systeme; Crosslink verschärft die Regel in `web/server.py`.
+- Im Browser geprüft: Live, Statistik, Netze und **alle Admin-Seiten** (33 Ansichten) sowie Impressum und Datenschutz ohne
+  eine einzige CSP-Meldung.
+
+**🔌 WebSocket nur von der eigenen Seite**
+- `/ws` und `/ws/audio` prüfen jetzt den `Origin` des Browsers. Eine **fremde Webseite** wird mit Close-Code **4403** abgewiesen
+  (Schutz gegen Cross-Site WebSocket Hijacking). Bisher gab es diese Prüfung in Crosslink gar nicht – das Mithören hing allein
+  am SameSite-Cookie. Werkzeuge ohne `Origin` (kein Browser) bekommen nur die öffentliche Sicht ohne IPs und Ports.
+
+**⚡ Live-Meldungen einmal serialisiert, langsame Browser getrennt**
+- Jede Live-Meldung wird je Sicht (angemeldet/öffentlich) nur noch **einmal** in JSON verwandelt – nicht für jeden Browser neu.
+- Nimmt ein Browser **5 Sekunden** lang nichts ab (hängendes Handy, schlechtes WLAN), wird er getrennt und verbindet sich von
+  selbst neu. Gilt für Live-Daten und Mithören.
+
+**📦 Kleinere Anfragen, Portal-Feed nacheinander**
+- Größte Anfrage von 64 MB auf **4 MB** gesenkt – auch ohne Längenangabe (chunked) wird mitgezählt. Größer dürfen nur:
+  **Backup einspielen** (64 MB), **Vocoder-Vorschau mit WAV** (12 MB) und **Zello-Avatar hochladen** (8 MB).
+- Portal-Feed (`/api/n8/feed`): höchstens **256 KB**, Anfragen werden **nacheinander** entschlüsselt (jede kostet ein scrypt
+  mit 16 MB Speicher, auch eine mit falschem Schlüssel).
+
+**⚖️ Fußzeile**
+- „GitHub·Impressum“ klebte zusammen. Die Links von N8 Legal haben jetzt sauberen Abstand (`footer .n8legal-links`).
+
+**🧰 Gemeinsame Dateien**
+- **N8 Guard 1.2** (`n8crosslink/n8_guard.py`, in allen N8-Systemen gleich): neuer Parameter `big` – einzelne Pfade dürfen
+  größere Anfragen schicken, alles andere bleibt klein.
+- **N8 Admin-Kit** (`scripts/n8-admin.sh`) auf den Stand des N8-HotSpot gebracht: Unter `set -euo pipefail` konnten
+  `fix-perms`, Keep-Alive und Absturz-Wächter auf einer frischen Installation still abbrechen (fehlende Unit oder Datei).
+  Jetzt abgesichert – wie im Hotspot seit 3.2.1/3.2.2.
+
+**🧪 Tests & Doku**
+- Neu `tests/test_hardening_139.py`: CSP-Header `script-src 'self'`, keine Inline-Skripte/-Handler, Theme als `data-theme`,
+  WebSocket 4403 von fremder Seite (auch Mithören), eine Live-Meldung = ein `json.dumps`, 413 über 4 MB, Backup weiter
+  möglich, Portal-Feed über 256 KB abgewiesen, Abstand in der Fußzeile.
+- `tests/test_n8_guard.py`: große Anfragen nur für die genannten Pfade.
+- `tests/test_web_security.py`: der Test für den Werks-Login schickt jetzt das aktuelle Passwort mit (seit 1.29.1 Pflicht) –
+  er schlug vorher fehl.
+- Doku: [Sicherheit](docs/SICHERHEIT.md).
+
 ## [1.38.0] – 2026-12-04
 
 ### 🚪 Raum 2: zweiter FRN-Raum mit eigener Talkgroup

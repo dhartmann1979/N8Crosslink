@@ -1,4 +1,9 @@
 /* N8 Crosslink – Dashboard & Adminportal */
+// 🛡️ 1.39: keine Inline-Handler mehr (Content-Security-Policy ohne 'unsafe-inline'). Bilder melden sich über data-Attribute:
+// data-load="klasse" setzt nach dem Laden eine Klasse, data-err="remove" entfernt ein Bild, das nicht lädt.
+// load/error steigen nicht auf – deshalb in der Capture-Phase am Dokument abgefangen.
+document.addEventListener('load', ev => { const el = ev.target; if (el && el.dataset && el.dataset.load) el.classList.add(el.dataset.load); }, true);
+document.addEventListener('error', ev => { const el = ev.target; if (el && el.dataset && el.dataset.err === 'remove') el.remove(); }, true);
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -46,7 +51,7 @@ function splitName(t) {               // "DL1ABC Hans" -> ["DL1ABC", "Hans"]
 const AVV = Math.floor(Date.now() / 86400000);   // Avatare max. 1 Tag im Browser-Cache
 function avatarKey(src, o) { src = baseNet(src); return src === 'dmr' ? (o.dmr_id || '') : (src === 'zello' ? (o.name || o.callsign || '') : (o.callsign || o.name || '')); }
 function avatar(src, key, label, cls = 'avatar', style = '') {
-  const img = key ? `<img src="/api/avatar/${src}/${encodeURIComponent(key)}?v=${AVV}" alt="" loading="lazy" onerror="this.remove()">` : '';
+  const img = key ? `<img src="/api/avatar/${src}/${encodeURIComponent(key)}?v=${AVV}" alt="" loading="lazy" data-err="remove">` : '';
   return `<span class="${cls} ${src}" ${style}><span class="av-fb">${esc(initials(label))}</span>${img}</span>`;
 }
 const badge = (k, extra = '') => `<span class="badge ${k} ${extra}">${esc(NET[k]?.label || k)}</span>`;
@@ -362,8 +367,8 @@ function routeChips(k) {
 }
 
 function netLogo(k, icon) {
-  const img = k === 'voc' ? '<img src="/static/n8crosslink-icon.svg" alt="" onload="this.classList.add(\'ok\')" onerror="this.remove()">'
-    : `<img src="/api/neticon/${k}?d=${AVV}" alt="" onload="this.classList.add('ok')" onerror="this.remove()">`;
+  const img = k === 'voc' ? '<img src="/static/n8crosslink-icon.svg" alt="" data-load="ok" data-err="remove">'
+    : `<img src="/api/neticon/${k}?d=${AVV}" alt="" data-load="ok" data-err="remove">`;
   return `<span class="nc-logo" data-k="${k}">${icon}${img}</span>`;
 }
 function renderNetCards() {
@@ -1394,7 +1399,7 @@ function listenStart() {
     if (L.next < now + 0.05 || L.next > now + 1.0) L.next = now + 0.25;   // Jitterpuffer 250 ms
     src.start(L.next); L.next += buf.duration;
   };
-  L.ws.onclose = (ev) => { if (L.on && ev.code !== 4401) setTimeout(() => { if (L.on) listenStart(); }, 2000); else listenStop(); };
+  L.ws.onclose = (ev) => { if (L.on && ev.code !== 4401 && ev.code !== 4403) setTimeout(() => { if (L.on) listenStart(); }, 2000); else listenStop(); };
   L.on = true; $('#listenBtn').classList.add('on'); $('#listenLbl').textContent = ' Mithören aktiv'; $('#ssListen').hidden = false;
 }
 function listenStop() {

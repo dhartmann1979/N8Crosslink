@@ -5,6 +5,8 @@
   At most ``ws_per_ip`` websockets per IP at the same time.
 * **Big requests:** a request body larger than ``max_body`` is refused with ``413`` before it is read – also a body without
   ``Content-Length`` (``Transfer-Encoding: chunked``): it is counted while it arrives and cut off at ``max_body`` (1.1).
+  ``big=(("/api/admin/restore", 64 * 1024 * 1024),)`` allows a larger body only for the named path prefixes (1.2) – so
+  ``max_body`` can stay small for everything else.
 * **Password guessing:** ``Guard.login_allowed(ip, user)`` / ``login_failed`` / ``login_ok`` – after 10 failed logins per IP
   or 5 per IP and user within 15 minutes the login is locked for 15 minutes (``429``), whatever the password.
 * **Memory:** at most ``max_ips`` IPs are tracked; the oldest are forgotten first, so the guard itself cannot be flooded.
@@ -20,7 +22,7 @@ import time
 from collections import OrderedDict
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 class Bucket:
@@ -35,11 +37,13 @@ class Guard:
                  ws_per_min: int = 60, ws_per_ip: int = 24, max_body: int = 64 * 1024 * 1024, max_ips: int = 20000,
                  auth_paths: Tuple[str, ...] = ("/api/auth/", "/api/login", "/api/setup"),
                  exempt: Tuple[str, ...] = ("/static/", "/.well-known/acme-challenge/"),
-                 trusted: Tuple[str, ...] = ("127.0.0.1", "::1")) -> None:
+                 trusted: Tuple[str, ...] = ("127.0.0.1", "::1"),
+                 big: Tuple[Tuple[str, int], ...] = ()) -> None:
         self.app = app
         self.limits = {"api": api_per_min, "page": page_per_min, "auth": auth_per_min, "ws": ws_per_min}
         self.ws_per_ip, self.max_body, self.max_ips = ws_per_ip, max_body, max_ips
         self.auth_paths, self.exempt, self.trusted = auth_paths, exempt, trusted
+        self.big = tuple((str(p), int(n)) for p, n in big)
         self.buckets: "OrderedDict[Tuple[str, str], Bucket]" = OrderedDict()
         self.ws_open: Dict[str, int] = {}
         self.blocked = 0
@@ -85,6 +89,13 @@ class Guard:
         self.blocked += 1
         return max(1.0, (1 - b.tokens) / rate)
 
+    def body_limit(self, path: str) -> int:
+        """Largest body for this path: ``max_body``, or the limit of a ``big`` prefix (1.2)."""
+        for p, n in self.big:
+            if path.startswith(p):
+                return n
+        return self.max_body
+
     # ------------------------------------------------------------ ASGI
     async def __call__(self, scope, receive, send):  # noqa: ANN001
         if scope["type"] not in ("http", "websocket"):
@@ -108,21 +119,22 @@ class Guard:
                     self.ws_open.pop(ip, None)
         if wait:
             return await _reply(send, 429, "Too many requests – please wait a moment.", {"retry-after": str(int(wait + 0.999))})
+        limit = self.body_limit(scope.get("path", ""))
         for k, v in scope.get("headers") or []:
             if k == b"content-length":
                 try:
-                    if int(v) > self.max_body:
+                    if int(v) > limit:
                         return await _reply(send, 413, "Request too large.")
                 except ValueError:
                     return await _reply(send, 400, "Bad Content-Length.")
-        recv, snd = self._limited(receive, send)
+        recv, snd = self._limited(receive, send, limit)
         return await self.app(scope, recv, snd)
 
-    def _limited(self, receive, send):  # noqa: ANN001
+    def _limited(self, receive, send, limit: Optional[int] = None):  # noqa: ANN001
         """1.1: count the body while it arrives – a chunked body (no Content-Length) cannot fill the memory either. Over the
         limit the client gets 413, the app sees a disconnect, and whatever the app still sends is dropped."""
         st = {"n": 0, "cut": False, "started": False}
-        limit = self.max_body
+        limit = self.max_body if limit is None else limit
 
         async def recv():
             if st["cut"]:

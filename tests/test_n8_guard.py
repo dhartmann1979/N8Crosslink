@@ -104,3 +104,18 @@ def test_chunked_body_is_cut_off():
     assert [m.get("status") for m in sent if m["type"] == "http.response.start"] == [413]
     small = _run(g, _scope(method="POST"))                          # small bodies pass as before
     assert small and small[0]["status"] == 200
+
+
+def test_big_body_only_for_named_paths():
+    """1.2: max_body stays small; only the paths in ``big`` (e.g. restoring a backup) may send more."""
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+    g = G.Guard(app, max_body=100, big=(("/api/admin/restore", 10_000),))
+    big = [(b"content-length", b"5000")]
+    assert _run(g, _scope(path="/api/login", method="POST", headers=big))[0]["status"] == 413
+    assert _run(g, _scope(path="/api/admin/restore", method="POST", headers=big))[0]["status"] == 200
+    assert _run(g, _scope(path="/api/admin/restore/inspect", method="POST", headers=big))[0]["status"] == 200
+    too_big = [(b"content-length", b"20000")]
+    assert _run(g, _scope(path="/api/admin/restore", method="POST", headers=too_big))[0]["status"] == 413
+    assert g.body_limit("/api/x") == 100 and g.body_limit("/api/admin/restore") == 10_000

@@ -20,6 +20,17 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from .. import __version__
 from .. import backup as bk
 from .. import n8_dbcrypt, n8feed
+
+# 🛡️ 1.39: Skripte nur von diesem Server – keine Inline-Skripte und -Handler mehr (static/crosslink.js: data-load/data-err).
+# n8_security.py ist in allen N8-Systemen gleich und erlaubt noch 'unsafe-inline'; Crosslink verschärft die Regel hier.
+CSP = _sec.CSP.replace("script-src 'self' 'unsafe-inline'", "script-src 'self'")
+assert "unsafe-inline" not in CSP.split("style-src")[0]
+MAX_BODY = 4 * 1024 * 1024          # 1.39: größte normale Anfrage (vorher 64 MB für alles)
+BIG_BODIES = (("/api/admin/restore", 64 * 1024 * 1024),          # Backup einspielen: die ganze Datenbank als base64
+              ("/api/admin/vocoder/preview", 12 * 1024 * 1024),  # Vocoder-Vorschau mit WAV (max. 8 MB, base64)
+              ("/api/admin/avatars/upload", 8 * 1024 * 1024))    # Zello-Avatar (max. 5 MB, base64)
+FEED_MAX = 256 * 1024               # Portal-Feed: eine Anfrage ist wenige KB groß
+WS_SEND_TIMEOUT = 5.0               # 1.39: wer 5 s nicht abnimmt (hängendes Handy, schlechtes WLAN), wird getrennt
 from ..db import DEFAULT_USER, DEFAULTS, Database
 
 # Meldungen von n8_dbcrypt (in allen N8-Systemen gleich, englisch) -> deutsch für das Adminportal
@@ -83,11 +94,12 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
                     and db.session_user(request.cookies.get(COOKIE)) == DEFAULT_USER):
                 return JSONResponse({"detail": "Bitte zuerst das Standard-Passwort ändern (Admin → Benutzer)."}, status_code=403)
         resp = await call_next(request)
-        _sec.headers(resp, https=_sec.is_https(request))
+        _sec.headers(resp, https=_sec.is_https(request), csp=CSP)
         return resp
 
     from ..n8_guard import Guard, LoginGuard
-    app.add_middleware(Guard, api_per_min=1200, page_per_min=600, auth_per_min=30, max_body=64 * 1024 * 1024)
+    # 1.39: Anfragen höchstens 4 MB – nur Backup, WAV-Vorschau und Avatar dürfen größer sein
+    app.add_middleware(Guard, api_per_min=1200, page_per_min=600, auth_per_min=30, max_body=MAX_BODY, big=BIG_BODIES)
     login_guard = LoginGuard()
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     env = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=select_autoescape(["html"]))
@@ -477,14 +489,26 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
         if pusher.target:
             pusher.start()                       # der kleine Push-Thread läuft erst, wenn ein Portal fragt
 
+    feed_lock = asyncio.Lock()
+
     @app.post(n8feed.PATH)
     async def portal_feed(request: Request) -> Response:
         """Live-Zusammenfassung für die Portal-Seite des adn-frn-server – verschlüsselt mit dem Sync-Schlüssel."""
         g = db.load_config().get("general") or {}
         key = str(g.get("portal_feed_key") or "") if g.get("portal_feed") else ""
-        raw = await request.body()
         try:
-            blob = await asyncio.to_thread(n8feed.answer_request, raw, key, feed_replay, feed_summary, feed_data)
+            if int(request.headers.get("content-length") or 0) > FEED_MAX:
+                return JSONResponse({"detail": "too large"}, status_code=413)
+        except ValueError:
+            return JSONResponse({"detail": "bad request"}, status_code=400)
+        raw = bytearray()
+        async for chunk in request.stream():       # 1.39: auch ohne Längenangabe höchstens FEED_MAX lesen
+            raw += chunk
+            if len(raw) > FEED_MAX:
+                return JSONResponse({"detail": "too large"}, status_code=413)
+        try:
+            async with feed_lock:      # 1.39: eine nach der anderen – jede Anfrage kostet ein scrypt (16 MB), auch eine falsche
+                blob = await asyncio.to_thread(n8feed.answer_request, bytes(raw), key, feed_replay, feed_summary, feed_data)
         except n8feed.FeedError as e:
             await asyncio.sleep(1.0)
             return JSONResponse({"detail": str(e)}, status_code=403 if key else 404)
@@ -506,22 +530,64 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
         ev = db.events(min(max(limit, 1), 30))
         return ev if sees_all(request) else public.scrub(ev)
 
+    def _ws_origin(sock: WebSocket) -> str:
+        """1.39 – Cross-Site-WebSocket-Hijacking verhindern: der Browser schickt immer Origin – er muss zu Host passen.
+        ``"ok"`` = eigene Seite, ``"none"`` = kein Origin (kein Browser, z. B. Werkzeuge im LAN – gilt nur als nicht
+        angemeldet), ``"foreign"`` = eine fremde Webseite (wird mit 4403 abgewiesen)."""
+        from urllib.parse import urlsplit
+        o = sock.headers.get("origin")
+        if o is None:
+            return "none"
+        try:      # nur der Rechnername zählt: hinter nginx fehlt im Host-Kopf der Port ($host)
+            a, b = urlsplit(o).hostname, urlsplit("//" + (sock.headers.get("host") or "")).hostname
+        except ValueError:
+            return "foreign"
+        return "ok" if a and a == b else "foreign"
+
+    # 1.39: jede Live-Meldung wird nur EINMAL in JSON verwandelt (je Sicht) – nicht für jeden Browser neu.
+    # Alle Warteschlangen bekommen dasselbe dict; der Zwischenspeicher hält es fest, damit id() eindeutig bleibt.
+    from collections import OrderedDict
+    ws_text: "OrderedDict[int, tuple]" = OrderedDict()
+
+    def ws_encode(msg: dict, full: bool) -> str:
+        k = id(msg)
+        hit = ws_text.get(k)
+        if hit is None or hit[0] is not msg:
+            hit = (msg, {})
+            ws_text[k] = hit
+            while len(ws_text) > 256:
+                ws_text.popitem(last=False)
+        view = "full" if full or msg.get("type") == "meter" else "public"   # Spektrum: nur Zahlen, ohne Filter
+        t = hit[1].get(view)
+        if t is None:
+            t = hit[1][view] = json.dumps(msg if view == "full" else public.scrub(msg), default=str)
+        return t
+
     @app.websocket("/ws")
     async def ws(sock: WebSocket) -> None:
         # angemeldet? – sonst ohne IPs und Ports. Nach An-/Abmelden baut die Seite die Verbindung neu auf.
-        full = bool(db.session_user(sock.cookies.get(COOKIE)))
+        # 1.39: eine fremde Webseite wird abgewiesen (4403); ohne Origin (kein Browser) nur die öffentliche Sicht.
+        origin = _ws_origin(sock)
+        if origin == "foreign":
+            await sock.close(code=4403)
+            return
+        full = bool(db.session_user(sock.cookies.get(COOKIE))) and origin == "ok"
         view = (lambda m: m) if full else public.scrub
         await sock.accept()
         q: asyncio.Queue = asyncio.Queue()
         bridge.router.listeners.add(q)
         try:
-            await sock.send_text(json.dumps(view(bridge.router.snapshot()), default=str))
+            await asyncio.wait_for(sock.send_text(json.dumps(view(bridge.router.snapshot()), default=str)), WS_SEND_TIMEOUT)
             while True:
                 msg = await q.get()
-                # Spektrum-Meldungen enthalten nur Zahlen – ohne Filter, 25× je Sekunde
-                await sock.send_text(json.dumps(msg if msg.get("type") == "meter" else view(msg), default=str))
+                await asyncio.wait_for(sock.send_text(ws_encode(msg, full)), WS_SEND_TIMEOUT)
         except (WebSocketDisconnect, RuntimeError):
             pass
+        except asyncio.TimeoutError:
+            try:
+                await sock.close(code=1013)
+            except Exception:  # noqa: BLE001
+                pass
         finally:
             bridge.router.listeners.discard(q)
 
@@ -529,8 +595,9 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
     async def ws_audio(sock: WebSocket) -> None:
         """Mithören: 8 kHz / 16 Bit mono PCM der aktiven Durchsage – nur für angemeldete Admins."""
         user = db.session_user(sock.cookies.get(COOKIE))
-        if not user:
-            await sock.close(code=4401)
+        origin = _ws_origin(sock)
+        if not user or origin != "ok":            # 1.39: nur angemeldet und nur von der eigenen Seite
+            await sock.close(code=4403 if origin == "foreign" else 4401)
             return
         await sock.accept()
         q: asyncio.Queue = asyncio.Queue()
@@ -538,19 +605,19 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
         try:
             a = bridge.router.active
             if a:
-                await sock.send_text(json.dumps({"type": "start", "source": a.source.key, "talker": a.talker.to_dict()}))
+                await asyncio.wait_for(sock.send_text(json.dumps({"type": "start", "source": a.source.key, "talker": a.talker.to_dict()})), WS_SEND_TIMEOUT)
             while True:
                 item = await q.get()
                 if isinstance(item, dict):
-                    await sock.send_text(json.dumps(item))
+                    await asyncio.wait_for(sock.send_text(json.dumps(item)), WS_SEND_TIMEOUT)
                     continue
                 chunk = [item]                      # bis zu 3 Rahmen (60 ms) bündeln
                 while len(chunk) < 3 and not q.empty() and not isinstance(q._queue[0], dict):  # noqa: SLF001
                     chunk.append(q.get_nowait())
-                await sock.send_bytes(b"".join(chunk))
+                await asyncio.wait_for(sock.send_bytes(b"".join(chunk)), WS_SEND_TIMEOUT)
                 if db.session_user(sock.cookies.get(COOKIE)) is None:
                     break                           # abgemeldet -> Mithören beenden
-        except (WebSocketDisconnect, RuntimeError):
+        except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
             pass
         finally:
             bridge.router.audio_listeners.discard(q)

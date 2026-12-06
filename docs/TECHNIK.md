@@ -12,7 +12,8 @@ n8crosslink/
   dmr/burst.py    DMR-Bursts, AMBE-Extraktion, Talker Alias
   dmr/fec.py      BPTC(196,96), RS(12,9), Embedded LC, Golay(20,8), QR(16,7)
   vocoder.py      N8schicht-Vocoder (Client, Profile, Regler) · AMBE3000-Paketprotokoll: USB / AMBEserver
-  ambe_worker.py  eigener Prozess: lib/libn8vocoder.so per ctypes (absturzsicher)
+  ambe_worker.py  Rückfall-Prozess: lib/libn8vocoder.so (C++) per ctypes (absturzsicher)
+  (lib/n8vocoder-worker  Rust-Vocoder als eigener Prozess, Standard seit 1.40.0 – third_party/n8schicht-vocoder/rust)
   preview.py      Probehören/Messen (Eingang ↔ Ausgang, Bandbreite, ESTOI/PESQ)
   db.py           SQLite: Einstellungen, Benutzer, Sitzungen, Last Heard, Ereignisse, DMR-IDs
   web/            FastAPI, WebSocket, Dashboard (HTML/CSS/JS)

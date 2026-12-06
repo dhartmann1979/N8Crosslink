@@ -536,7 +536,7 @@ function renderNetDetails() {
         ['Durchgänge', `⇣ ${d2.counters?.rx || 0} · ⇡ ${d2.counters?.tx || 0}`],
         ['Hinweis', 'DMR gibt es nur einmal (eine Verbindung, ein Vocoder): solange eine Talkgroup läuft, wartet der andere Raum.']])) : '') +
     card('voc', 'Vocoder (AMBE+2)', kv([['Status', v ? (v.online ? '<span class="badge ok">bereit</span>' : '<span class="badge off">offline</span>') : '<span class="badge warn">nicht gestartet</span>'],
-      ['Betriebsart', esc(v?.name)], ['Gerät', esc(v?.product)], ['Version', esc(v?.version)],
+      ['Betriebsart', esc(v?.name)], ['Gerät', esc(v?.product)], ['Version', esc(v?.version)], ...(v?.engine ? [['Programm', esc(v.engine)]] : []),
       ['Rahmen', v ? `Encode ${v.enc} · Decode ${v.dec} · Timeouts ${v.timeouts} · Wiederholt ${v.retries ?? 0} · Neu geöffnet ${v.reopens ?? 0}` : '–'],
       ['Watchdog', v ? `${v.reopens || 0}× neu geöffnet` : '–']]));
 }
@@ -934,7 +934,7 @@ function renderVocoder() {
   const v = S.state?.vocoder;
   $('#adminBody').innerHTML = `<div class="voc-choice">${opts.map(([k, t, d]) => `<div class="voc-opt ${k === sel ? 'active' : ''}" data-m="${k}"><b>${t}${k === mode ? ' · aktiv' : ''}</b><small>${d}</small>${k === 'n8vocoder' ? '<button class="btn secondary" type="button" id="vocTuneBtn" style="margin-top:8px">🎚️ Klang-Einstellungen</button>' : ''}</div>`).join('')}</div>
     <div class="form">${flds.map(f => fieldHtml('vocoder', f, c[f.key])).join('')}
-      <div class="field wide"><label>Aktueller Zustand</label><div>${v ? `${v.online ? '<span class="badge ok">bereit</span>' : '<span class="badge off">offline</span>'} ${esc(v.name)} ${esc(v.product || '')} ${esc(v.version || '')} · Encode ${v.enc} · Decode ${v.dec} · Timeouts ${v.timeouts} · Wiederholt ${v.retries ?? 0} · Neu geöffnet ${v.reopens ?? 0}` : '<span class="badge warn">nicht gestartet</span>'}</div>
+      <div class="field wide"><label>Aktueller Zustand</label><div>${v ? `${v.online ? '<span class="badge ok">bereit</span>' : '<span class="badge off">offline</span>'} ${esc(v.name)} ${esc(v.product || '')} ${esc(v.version || '')}${v.engine ? ` · <span class="badge dim">${esc(v.engine)}</span>` : ''} · Encode ${v.enc} · Decode ${v.dec} · Timeouts ${v.timeouts} · Wiederholt ${v.retries ?? 0} · Neu geöffnet ${v.reopens ?? 0}` : '<span class="badge warn">nicht gestartet</span>'}</div>
       <small id="vocTestRes"></small></div></div>
     <pre id="mdOut" style="font-size:11.5px;white-space:pre-wrap;color:var(--text-dim);padding:0 4px"></pre>
     <div class="form-actions">${sel === 'usb' ? '<button class="btn secondary" id="scanBtn">🔍 USB-Geräte suchen</button>' : ''}

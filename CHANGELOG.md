@@ -2,6 +2,70 @@
 
 Alle Änderungen an N8 Crosslink. Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.40.0] – 2026-12-06
+
+### 🦀 Vocoder in Rust – schlanker, schneller, und gemessen näher am Original
+
+**Was neu ist**
+- Der **N8schicht-Vocoder läuft jetzt als Rust-Programm** (`lib/n8vocoder-worker`, Vocoder 2.0.0). Kein Python-Prozess mehr für
+  den Codec: ein einziges, statisch gebautes Programm. Es rechnet **bitgleich** zur bisherigen C++-Fassung – dieselben DMR-Rahmen,
+  dieselben Samples. Der Umzug selbst ändert also nichts am Klang.
+- **Neue Encoder-Abstimmung „N8schicht“** (FRN/Zello → DMR), gemessen an 26 Prüffällen: Männer- und Frauenstimmen (Deutsch, Englisch),
+  laut, leise, mit Rauschen, Fahrgeräusch und Stimmengewirr. Das DMR-Signal kommt **näher am Original** an – auch bei Empfängern
+  mit anderem Decoder (Funkgeräte).
+- Zwei neue Regler im Klang-Popup: **Glättung (nächster Rahmen)** und **Stimmhaft/stimmlos beruhigen**.
+- Admin → 🎛️ Vocoder und Netze → Vocoder zeigen, welches **Programm** läuft („Rust-Worker“).
+
+**⚡ Rust-Worker gegen Python-Worker**
+
+| | Vorher (Python + C++) | Nachher (Rust) |
+|---|---|---|
+| Speicher des Vocoder-Prozesses | 15 MB | **0,7 MB** |
+| Start des Vocoder-Prozesses | 20–28 ms | **1 ms** |
+| CPU je Rahmen (Encode + Decode inkl. Übergabe) | 290–310 µs | **180–200 µs** |
+| reiner Encoder / Decoder je Rahmen (x86) | 154 / 21 µs | **138 / 19,5 µs** |
+
+**🎯 Klang: Encoder-Abstimmung vorher → nachher** (PESQ-NB höher = besser, ESTOI höher = verständlicher, MCD kleiner = Klangfarbe näher am Original)
+
+| Prüffälle | PESQ | ESTOI | MCD (dB) |
+|---|---|---|---|
+| alle 26 | 2,755 → **2,836** | 0,742 → **0,751** | 8,28 → **7,87** |
+| normal | 2,987 → **3,025** | 0,836 → **0,844** | 6,91 → **6,67** |
+| laut | 2,766 → **2,789** | 0,796 → **0,808** | 8,44 → **8,00** |
+| leise | 2,944 → **3,065** | 0,821 → **0,824** | 6,93 → **6,68** |
+| Rauschen + Stimmengewirr | 2,373 → **2,502** | 0,563 → **0,575** | 10,15 → **9,59** |
+| Fahrgeräusch | 2,509 → **2,646** | 0,623 → **0,632** | 10,24 → **9,47** |
+| Männer / Frauen (PESQ) | 2,698 → **2,824** / 2,862 → **2,897** | | |
+| zurückgehaltene Dateien (nicht zum Abstimmen benutzt) | 2,638 → **2,730** | 0,709 → **0,716** | 8,78 → **8,28** |
+| mit DroidStar-Decoder (wie ein Funkgerät) | 2,665 → **2,786** | 0,738 → **0,750** | 8,14 → **7,69** |
+
+| Encoder-Einstellung | vorher | nachher |
+|---|---|---|
+| Stimmhaft/stimmlos beruhigen (`voicing_hysteresis`) | 0 | **0,30** |
+| Glättung nächster Rahmen (`smooth_next`) | 0 | **0,10** |
+| Tiefen-Filter (`highpass_hz`) | 150 Hz | **160 Hz** |
+| Tonhöhen-Sprungkosten (`pitch_jump_cost`) | 0,90 | **1,08** |
+| Gewicht Pitch-Netz (`pitch_net_weight`) | 0,10 | **0,08** |
+
+Die Decoder-Regler (DMR → FRN/Zello) wurden ebenso durchsucht; nichts war auf den zurückgehaltenen Dateien belastbar besser –
+die Höreinstellung aus 1.9.1 bleibt. Eigene Werte im Klang-Popup bleiben erhalten.
+
+**🔧 Installation und Update**
+- Fertige Programme für **x86_64, aarch64 und armv7** liegen im Repository (`third_party/n8schicht-vocoder/prebuilt/`). Installer und
+  Update kopieren das passende und prüfen es; ohne passendes Programm wird mit `cargo` gebaut, wenn vorhanden.
+- Die C++-Bibliothek wird weiter gebaut und ist der **Rückfall**: Startet der Rust-Worker nicht, nimmt die Bridge automatisch den
+  Python-Worker (gleicher Klang). Erzwingen mit `N8X_VOCODER_ENGINE=python`. USB-Stick und AMBEserver sind nicht berührt.
+
+**Technik**
+- Rust-Port: `third_party/n8schicht-vocoder/rust` (Bibliothek mit derselben C-API `ambe2_*`, Worker, Werkzeug `n8vocoder-tool`);
+  Tabellen erzeugt mit `tools/gen_rust_tables.cc`. Unabhängige Summen laufen nebeneinander (8 YIN-Verzögerungen gleichzeitig),
+  jede in unveränderter Reihenfolge – deshalb schneller und trotzdem bitgleich.
+- Der Rust-Worker stellt SIGSEGV/SIGBUS auf die Standardaktion zurück, damit ein Absturz wie bisher unter System → 💥 Abstürze landet.
+- Tests: `tests/vocoder/bitexact.py` (Rust ⇄ C++: Sprachdateien in 3 Pegeln, beide Profile, 40 Zufallseinstellungen, gestörte Rahmen),
+  `tests/vocoder/check_prebuilt.py`, `tests/test_vocoder.py` (Rust- ⇄ Python-Worker bitgleich, Rückfall), `tests/sim_e2e.py` 73/73.
+- Messwerkzeug `tools/vocoder_eval.py` mit Testaufnahmen in `tests/audio/eval` (Thorsten CC0, LibriSpeech CC BY 4.0).
+- Screenshots: `tests/screenshots_vocoder.py`. Doku: [Vocoder → Rust-Vocoder und Encoder-Abstimmung](docs/VOCODER.md).
+
 ## [1.39.1] – 2026-12-06
 
 ### 🧰 N8 Guard 1.2.1 – Pfade ohne Rücksicht auf Groß-/Kleinschreibung

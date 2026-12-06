@@ -118,6 +118,7 @@ def find_n8vocoder_lib(cfg: dict | None = None) -> str | None:
 find_droidstar_lib = find_n8vocoder_lib          # alter Name (Tests, Fremdskripte)
 
 WORKER_NAME = "n8vocoder-worker"
+ENGINES = {"rust": "Rust-Worker", "python": "Python-Worker + C++-Bibliothek"}
 
 
 def find_n8vocoder_worker(cfg: dict | None = None) -> str | None:
@@ -138,7 +139,9 @@ PROFILES = {
     "n8schicht": {"dec": {"output_gain": 2.2, "frame_limiter": 0, "high_band_tilt": 0.9,
                           "high_band_start": 0.6, "enhance_strength": 0.65, "pitch_glide_end": 120,
                           "voicing_off_end": 80, "repeat_max": 4},
-                  "enc": {"highpass_hz": 150},
+                  # seit 1.40.0: Encoder-Abstimmung gemessen (tools/vocoder_eval.py, 26 Prüffälle, docs/VOCODER.md)
+                  "enc": {"highpass_hz": 160, "voicing_hysteresis": 0.3, "smooth_next": 0.1,
+                          "pitch_jump_cost": 1.08, "pitch_net_weight": 0.08},
                   "post": {"bwe_db": 0.0},
                   # seit 1.24.0: Quelle vor dem Encoder in den Mitten und Höhen anheben (deutlicher, Limiter gegen Übersteuern)
                   "pre": {"presence_db": 2.0, "treble_db": 4.0}},
@@ -188,6 +191,12 @@ PARAMS = [
      "Rahmen leiser als dieser Pegel werden als Stille gesendet. Höher = unterdrückt Hintergrundrauschen stärker."),
     ("enc", "smooth_previous", "Glättung (vorheriger Rahmen)", 0.0, 0.3, 0.01, 0.05,
      "Mischt die Obertonpegel des vorigen Rahmens bei – ruhiger, aber verwaschener."),
+    ("enc", "smooth_next", "Glättung (nächster Rahmen)", 0.0, 0.3, 0.01, 0.0,
+     "Mischt die Obertonpegel des folgenden Rahmens bei (der Encoder sieht 2 Rahmen voraus). Weniger Flattern zwischen "
+     "Rahmen (N8schicht: 0,1)."),
+    ("enc", "voicing_hysteresis", "Stimmhaft/stimmlos beruhigen", 0.0, 0.6, 0.05, 0.0,
+     "Ein Band wechselt erst zwischen stimmhaft und stimmlos, wenn die Entscheidung deutlich ist. Weniger Knarzen und "
+     "Rauschfahnen in Vokalen, gemessen klarer – zu hoch = Zischlaute werden „summig“ (N8schicht: 0,3)."),
 ]
 
 
@@ -741,7 +750,7 @@ class Vocoder:
                  "ambeserver": "AMBEserver (UDP)", "none": "Test (ohne Vocoder)"}
         return {"mode": self.mode, "name": names.get(self.mode, self.mode), "online": self.online,
                 "product": self.product, "version": self.version, "consec_timeouts": self.consec_timeouts,
-                **self.stats}
+                "engine": ENGINES.get(self.codec.engine, "") if self.codec else "", **self.stats}
 
 
 async def tone_test(v: "Vocoder", frames: int = 25) -> dict:

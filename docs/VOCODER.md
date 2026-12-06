@@ -25,13 +25,14 @@ Ein **Fork des Software-Codecs aus [DroidStar](https://github.com/nostar/DroidSt
 | **Höhen-Ergänzung 3,65–4 kHz** (in der Bridge) | AMBE+2 endet bei ≈ 3,65 kHz; das Band bis 4 kHz wird ergänzt → mehr „Luft“ bei s, z, f |
 | Kein Qt nötig, **32-Bit-ARM** (Raspberry Pi OS armhf, Tinker Board) | die 128-Bit-Multiplikation hat jetzt einen portablen Weg für alle Compiler ohne `__int128` (bitgleich geprüft) |
 | `ambe2_version()` vorhanden | war im Original nur deklariert |
-| **Eigener Prozess** (`n8crosslink.ambe_worker`) | stürzt der C-Code ab, startet nur der Vocoder-Prozess neu – die Bridge läuft weiter |
+| **Eigener Prozess** (seit 1.40.0 `lib/n8vocoder-worker` in Rust, sonst `n8crosslink.ambe_worker`) | stürzt der Vocoder ab, startet nur der Vocoder-Prozess neu – die Bridge läuft weiter |
+| **Rust-Port** (seit 2.0.0) | ein Programm ohne Python, 0,7 statt 15 MB Speicher, ≈ 35 % weniger CPU je Rahmen, bitgleich zur C++-Fassung |
 | **Encoder-Nachlauf** | der Encoder gibt 2 Rahmen (40 ms) verzögert aus; am Ende jedes Durchgangs werden 2 Stille-Rahmen nachgeschoben, damit nach DMR nichts abgeschnitten wird |
 | Rücksetzen je Durchgang | Encoder/Decoder beginnen jede Übertragung sauber |
 | Klang live einstellbar | Regler im Popup wirken sofort, ohne Neustart |
 | **Schnellerer, schlankerer Encoder** (seit 1.1.0) | ca. 28 % weniger Rechenzeit und ein Bruchteil des Speichers (Details unten), Sprachqualität gleich (PESQ 2,913 statt 2,894) |
 
-**Bauen:** Installer und Update bauen die Bibliothek mit `g++` direkt aus dem Repository (kein Download): `/opt/n8crosslink/lib/libn8vocoder.so` (root, 644). Neu gebaut wird nur, wenn sich die Quellen geändert haben (Prüfsumme in `libn8vocoder.ref`). Von Hand:
+**Einrichten:** Installer und Update kopieren den fertigen **Rust-Worker** `/opt/n8crosslink/lib/n8vocoder-worker` (root, 755) und bauen die C++-Bibliothek mit `g++` direkt aus dem Repository (kein Download): `/opt/n8crosslink/lib/libn8vocoder.so` (root, 644, Rückfall). Neu eingerichtet wird nur, wenn sich Quellen oder fertige Programme geändert haben (Prüfsumme in `libn8vocoder.ref`). Von Hand:
 
 ```
 sudo /opt/n8crosslink/install.sh --build-vocoder
@@ -42,7 +43,7 @@ oder **Admin → 🎛️ Vocoder → „🔨 Vocoder bauen / aktualisieren“**.
 Von Hand testen:
 ```
 cd /opt/n8crosslink && sudo -u n8crosslink venv/bin/python -m n8crosslink.cli vocoder-test --mode n8vocoder
-→ OK n8vocoder: 0.5 ms je Rahmen, 1 kHz -> 997 Hz N8schicht-Vocoder 1.1.0 (DroidStar fc8e340a61d6)
+→ OK n8vocoder: 0.4 ms je Rahmen, 1 kHz -> 1004 Hz N8schicht-Vocoder 2.0.0 (Rust)
 ```
 
 
@@ -119,11 +120,101 @@ für jeden Vocoder (N8schicht, USB-Stick, AMBEserver) und auch im Probehören.
 
 | Regler | DroidStar | N8schicht | Wirkung |
 |---|---|---|---|
-| Tiefen-Filter (Hz) | 135 | **150** | Entfernt Brummen/Rumpeln vor dem Kodieren. Höher = dünner, aber bei verbrummten FRN-Stationen klarer |
+| Tiefen-Filter (Hz) | 135 | **160** | Entfernt Brummen/Rumpeln vor dem Kodieren. Höher = dünner, aber bei verbrummten FRN-Stationen klarer (bis 1.39: 150) |
 | Rauschsperre (dBFS) | −70 | −70 | Leisere Rahmen werden als Stille gesendet. Höher = mehr Rauschunterdrückung, aber leise Silben können verschwinden |
 | Glättung (vorheriger Rahmen) | 0,05 | 0,05 | Mischt die Pegel des vorigen Rahmens bei – ruhiger, aber verwaschener |
+| Glättung (nächster Rahmen) | 0 | **0,10** | Mischt die Pegel des folgenden Rahmens bei (der Encoder sieht 2 Rahmen voraus) – weniger Flattern (seit 1.40.0) |
+| Stimmhaft/stimmlos beruhigen | 0 | **0,30** | Ein Band wechselt erst bei deutlicher Entscheidung zwischen stimmhaft und stimmlos – weniger Knarzen und Rauschfahnen in Vokalen (seit 1.40.0) |
+
+![Encoder-Regler mit den Grundwerten von 1.40.0](screenshots/admin-vocoder-encoder.png)
+
+Ohne eigenen Regler setzt die Abstimmung N8schicht seit 1.40.0 außerdem `pitch_jump_cost` 0,90 → **1,08** (Tonhöhe springt
+seltener) und `pitch_net_weight` 0,10 → **0,08** (Pitch-Netz etwas weniger gewichtet). Herleitung im Abschnitt „Encoder-Abstimmung 1.40.0“.
 
 Gespeichert wird in der Datenbank (`vocoder.n8vocoder_profile`, `vocoder.n8vocoder_options`), also auch im verschlüsselten Backup.
+
+---
+
+## 🦀 Rust-Vocoder (seit 1.40.0)
+
+Der N8schicht-Vocoder ist nach **Rust** übersetzt (`third_party/n8schicht-vocoder/rust`, Version 2.0.0). Die Bridge startet
+jetzt **`lib/n8vocoder-worker`** – ein einzelnes, statisch gebautes Programm ohne Python und ohne Bibliotheken. Es spricht
+dasselbe Protokoll wie der bisherige Python-Worker und rechnet **bitgleich** zur C++-Fassung: dieselben DMR-Rahmen, dieselben
+Samples (geprüft mit `tests/vocoder/bitexact.py` – Sprachdateien in drei Pegeln, beide Abstimmungen, 40 Zufallseinstellungen
+aller Regler, gestörte und zufällige Rahmen). Am Klang ändert der Umzug also nichts; die Klangverbesserung von 1.40.0 kommt
+aus der neuen Encoder-Abstimmung (unten) und wirkt genauso mit der C++-Fassung.
+
+| | Python-Worker + C++ (bis 1.39) | **Rust-Worker** |
+|---|---|---|
+| Speicher des Vocoder-Prozesses | 15 MB | **0,7 MB** |
+| Start des Vocoder-Prozesses | 20–28 ms | **1 ms** |
+| CPU je Rahmen (Encode + Decode, inkl. Übergabe) | 290–310 µs | **180–200 µs** |
+| reiner Encoder je Rahmen (x86) | 154 µs | **138 µs** |
+| reiner Decoder je Rahmen (x86) | 21 µs | **19,5 µs** |
+
+Gemessen auf x86 mit 4185 Rahmen (84 s Sprache); ein Rahmen sind 20 ms. Schneller trotz gleicher Rechnung: unabhängige
+Summen laufen nebeneinander (z. B. 8 YIN-Verzögerungen gleichzeitig, jede in ihrer eigenen, unveränderten Reihenfolge).
+
+**Installation und Update:** Fertige Programme für **x86_64, aarch64 (Raspberry Pi 4/5 64 Bit) und armv7 (32 Bit)** liegen
+im Repository (`third_party/n8schicht-vocoder/prebuilt/`). `install.sh` und das Update kopieren das passende nach
+`/opt/n8crosslink/lib/n8vocoder-worker` und prüfen es mit `--version`. Gibt es keins für den Rechner, baut der Installer mit
+`cargo`, wenn vorhanden. Die C++-Bibliothek `libn8vocoder.so` wird weiter gebaut (g++) – als **Rückfall**: startet der
+Rust-Worker nicht oder antwortet er nicht, nimmt die Bridge automatisch den Python-Worker mit der C++-Bibliothek. Erzwingen
+lässt sich der Python-Weg mit `N8X_VOCODER_ENGINE=python`. Welcher läuft, zeigen **Admin → 🎛️ Vocoder** („Rust-Worker“) und
+**Netze → Vocoder** (Zeile „Programm“).
+
+![Vocoder-Karte mit Rust-Worker](screenshots/netze-vocoder-rust.png)
+
+USB-Stick und AMBEserver sind davon nicht berührt.
+
+---
+
+## 🎯 Encoder-Abstimmung 1.40.0: so nah wie möglich am Original
+
+**Testmaterial** (26 Prüffälle, 8 kHz): 5 deutsche Stimmen (2 Männer, 3 Frauen, piper-Beispielsätze), 4 englische Stimmen
+aus LibriSpeech (2 Männer, 2 Frauen), daraus je **laut** (−6 dBFS, Spitzen gesättigt), **leise** (−42 dBFS), **Rauschen**
+(12 dB Abstand, 300–3400 Hz), **Fahrgeräusch** (6 dB Abstand, tieffrequent) und ein Satz in **Stimmengewirr** (0 dB).
+Weg: Original → Encoder → AMBE+2 → Decoder → Vergleich mit dem Original (zeitlich ausgerichtet, Pegel angeglichen).
+
+**Maße:** PESQ-NB (Qualität, höher besser), ESTOI (Verständlichkeit, höher besser), LSD (Log-Spektraldistanz 100–3600 Hz,
+kleiner = näher am Original), MCD (Mel-Cepstral-Distanz, kleiner = Klangfarbe näher am Original).
+
+**Vorgehen:** Encoder-Regler einzeln verstellt (31 Regler, Koordinatensuche) – bewertet mit dem **DroidStar-Decoder**, also
+so, wie ein fremder Empfänger (Funkgerät) die Bits hört, nicht nur unser eigener Decoder. Abgestimmt auf den deutschen
+Stimmen, **geprüft auf den zurückgehaltenen englischen**. Übernommen wurde nur, was auch dort besser war. Die Decoder-Regler
+wurden ebenso durchsucht: dort brachte nichts eine belastbare Verbesserung, die Höreinstellung aus 1.9.1 bleibt.
+
+| Prüffälle | PESQ vorher → nachher | ESTOI vorher → nachher | MCD (dB) vorher → nachher |
+|---|---|---|---|
+| alle 26 | 2,755 → **2,836** | 0,742 → **0,751** | 8,28 → **7,87** |
+| normal (9) | 2,987 → **3,025** | 0,836 → **0,844** | 6,91 → **6,67** |
+| laut (4) | 2,766 → **2,789** | 0,796 → **0,808** | 8,44 → **8,00** |
+| leise (4) | 2,944 → **3,065** | 0,821 → **0,824** | 6,93 → **6,68** |
+| Rauschen + Stimmengewirr (5) | 2,373 → **2,502** | 0,563 → **0,575** | 10,15 → **9,59** |
+| Fahrgeräusch (4) | 2,509 → **2,646** | 0,623 → **0,632** | 10,24 → **9,47** |
+| Männer (12) | 2,698 → **2,824** | 0,726 → **0,736** | 8,62 → **8,01** |
+| Frauen (13) | 2,862 → **2,897** | 0,771 → **0,774** | 7,82 → **7,62** |
+| zurückgehalten, Englisch (11) | 2,638 → **2,730** | 0,709 → **0,716** | 8,78 → **8,28** |
+| mit DroidStar-Decoder (wie ein Funkgerät), alle 26 | 2,665 → **2,786** | 0,738 → **0,750** | 8,14 → **7,69** |
+
+LSD bleibt gleich (4,83 → 4,85 dB). Den größten Anteil hat **„Stimmhaft/stimmlos beruhigen“** (PESQ +0,10, ESTOI +0,011):
+ohne Hysterese kippen einzelne Bänder von Rahmen zu Rahmen zwischen Oberton und Rauschen, das klingt rau.
+
+**Nachmessen:** `tools/vocoder_eval.py` (Aufnahmen in `tests/audio/eval`: Thorsten CC0, LibriSpeech CC BY 4.0; die Varianten
+erzeugt das Werkzeug selbst). Mit `--dir` eigene Aufnahmen, mit `--set enc.voicing_hysteresis=0` einzelne Regler:
+
+```
+venv/bin/pip install pesq pystoi scipy
+venv/bin/python tools/vocoder_eval.py
+→ N8schicht-Vocoder 2.0.0 … – 20 Prüffälle aus 4 Aufnahmen
+  n8schicht  PESQ 2.794  ESTOI 0.730  LSD 4.96 dB  MCD 8.17 dB      (1.39: PESQ 2.685, ESTOI 0.724, MCD 8.64)
+  droidstar  PESQ 2.652  ESTOI 0.719  LSD 4.93 dB  MCD 8.47 dB
+```
+
+**Hinweis zur Anhebung vor dem Encoder** (Mitten +2 dB, Höhen +4 dB, seit 1.24.0): Sie macht das DMR-Signal absichtlich heller.
+Gegen das Original gemessen ändert sie PESQ und ESTOI nicht (2,831 → 2,829), entfernt den Klang aber spektral etwas vom
+Original (MCD 7,85 → 9,28 dB). Sie bleibt eingeschaltet, weil sie nach Gehör im Funk verständlicher war; wer es möglichst
+originalgetreu will, stellt beide Regler auf 0.
 
 ---
 
@@ -169,7 +260,7 @@ sudo -u n8crosslink venv/bin/python tools/vocoder_test.py aufnahme.wav --set dec
 
 WAV-Dateien in jedem Format (8–32 Bit, mono/stereo, jede Abtastrate) werden auf 8 kHz mono umgerechnet. Am aussagekräftigsten sind **echte Aufnahmen aus FRN** (z. B. mit dem FRN-Client mitgeschnitten). ESTOI/PESQ werden angezeigt, wenn die Python-Pakete `pystoi` und `pesq` installiert sind (`venv/bin/pip install pystoi pesq`); Bandbreite, Bänder und Pegel immer.
 
-Automatische Tests: `tests/test_vocoder.py` (Ton 1 kHz → 997 Hz, Stille-Rahmen, Bitfehler ohne Übersteuerung, Regler live, Absturz und Neustart des Vocoder-Prozesses) und `tests/sim_e2e.py` mit `N8X_SIM_VOCODER=n8vocoder`.
+Automatische Tests: `tests/test_vocoder.py` (Ton 1 kHz, Stille-Rahmen, Bitfehler ohne Übersteuerung, Regler live, Absturz und Neustart des Vocoder-Prozesses, Rust- gegen Python-Worker bitgleich, Rückfall auf Python), `tests/vocoder/bitexact.py` (Rust gegen C++), `tests/vocoder/check_prebuilt.py` (fertige Programme passen zum Quelltext) und `tests/sim_e2e.py` mit `N8X_SIM_VOCODER=n8vocoder`.
 
 ---
 

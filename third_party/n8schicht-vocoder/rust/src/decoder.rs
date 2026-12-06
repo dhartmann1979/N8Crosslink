@@ -6,7 +6,6 @@ use crate::dequant::*;
 use crate::enhance::{enhance_formants, EnhanceOptions};
 use crate::fastmath::*;
 use crate::frame::*;
-use crate::postfilter::PostFilter;
 use crate::synth::*;
 use crate::tables::COSINE;
 
@@ -96,7 +95,6 @@ pub struct Decoder {
     tone_phase: [u32; 2],
     limiter_gain: f32,
     highpass: HighPass,
-    postfilter: PostFilter,
 }
 
 impl Default for Decoder {
@@ -118,7 +116,6 @@ impl Decoder {
             tone_phase: [0; 2],
             limiter_gain: 1.0,
             highpass: HighPass::default(),
-            postfilter: PostFilter::default(),
         };
         d.reset();
         d
@@ -135,7 +132,6 @@ impl Decoder {
         self.tone_phase = [0; 2];
         self.limiter_gain = 1.0;
         self.highpass = HighPass::default();
-        self.postfilter = PostFilter::default();
     }
 
     /// Sets an option by name; false for an unknown name.
@@ -480,9 +476,6 @@ impl Decoder {
 
     fn output(&mut self, buf: &mut [f32; FRAME_SAMPLES], pcm: &mut [i16]) {
         let o = self.options;
-        if o.postfilter > 0.0 {
-            self.postfilter.process(buf, o.postfilter);
-        }
         let fc = o.highpass_hz;
         let hp = &mut self.highpass;
         if fc > 0.0 {

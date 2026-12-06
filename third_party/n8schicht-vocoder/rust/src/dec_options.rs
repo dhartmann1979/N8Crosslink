@@ -84,8 +84,6 @@ pub struct Options {
     pub amplitude_glide_start: i32,
     pub amplitude_glide_end: i32,
     // ---- N8 (Rust): additions of the Rust decoder; their defaults leave the output unchanged
-    /// Post filter: emphasis of the formant peaks after synthesis (0 = off).
-    pub postfilter: f32,
 }
 
 impl Default for Options {
@@ -172,7 +170,6 @@ impl Default for Options {
             pitch_glide_end: 160,
             amplitude_glide_start: 0,
             amplitude_glide_end: 160,
-            postfilter: 0.0,
         }
     }
 }
@@ -275,7 +272,6 @@ fn slot<'a>(o: &'a mut Options, name: &str) -> Option<Slot<'a>> {
         "pitch_glide_end" => Int(&mut o.pitch_glide_end, MIN, MAX, false),
         "amplitude_glide_start" => Int(&mut o.amplitude_glide_start, MIN, MAX, false),
         "amplitude_glide_end" => Int(&mut o.amplitude_glide_end, MIN, MAX, false),
-        "postfilter" => Real(&mut o.postfilter),
         _ => return None,
     })
 }

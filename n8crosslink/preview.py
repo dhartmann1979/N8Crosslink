@@ -18,7 +18,7 @@ import numpy as np
 from .announce import _resample
 from .audio.dsp import BandwidthExtender
 from .dmr.burst import AMBE_SILENCE
-from .vocoder import N8VocoderWorker, effective_options, find_n8vocoder_lib
+from .vocoder import N8VocoderWorker, effective_options, find_n8vocoder_lib, find_n8vocoder_worker
 
 MAX_SECONDS = 30
 BANDS = [(100, 300), (300, 1000), (1000, 2000), (2000, 3000), (3000, 3500), (3500, 3800), (3800, 4000)]
@@ -81,7 +81,7 @@ def to_wav(pcm: np.ndarray, rate: int = 8000) -> bytes:
 async def process(pcm: np.ndarray, options: dict, lib: str | None = None) -> np.ndarray:
     """Ganze Aufnahme durch Encoder und Decoder schicken (wie FRN/Zello → DMR → FRN/Zello)."""
     lib = lib or find_n8vocoder_lib()
-    if not lib:
+    if not lib and not find_n8vocoder_worker():
         raise PreviewError("N8schicht-Vocoder ist nicht gebaut")
     n = len(pcm) // 160 * 160
     x = np.concatenate([pcm[:n], np.zeros(320, np.int16)])        # 2 Rahmen Encoder-Verzögerung

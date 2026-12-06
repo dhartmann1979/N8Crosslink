@@ -239,7 +239,17 @@ fn pcm_of(data: &[u8]) -> [i16; 160] {
     pcm
 }
 
+extern "C" {
+    fn signal(signum: i32, handler: usize) -> usize;
+}
+
 fn main() {
+    // Rust's runtime catches SIGSEGV/SIGBUS (stack-overflow guard). Restore the default action so a
+    // fault ends the process at once and the bridge records the signal (System → crashes).
+    unsafe {
+        signal(11, 0);
+        signal(if cfg!(any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "arm")) { 7 } else { 10 }, 0);
+    }
     if std::env::args().any(|a| a == "--version" || a == "-V") {
         println!("{}", n8vocoder::ffi::VERSION.trim_end_matches('\0'));
         return;

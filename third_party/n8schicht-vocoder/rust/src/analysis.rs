@@ -301,8 +301,25 @@ pub fn yin_difference(history: &SignalHistory, center: i32, lags: &[f32; PITCH_C
         let base = center + (-(max_lag / 2)) - 100;
         let direct = base >= 0 && base + max_lag + 200 <= HISTORY_SAMPLES as i32;
         if direct {
-            let a = &history.samples[base as usize..];
-            for tau in 0..=max_lag as usize {
+            let a = &history.samples[base as usize..base as usize + max_lag as usize + 200];
+            // 8 lags side by side: every lag keeps its own sum in the original order (bit-exact),
+            // but the 8 independent chains run in parallel (SIMD lanes).
+            let lags_total = max_lag as usize + 1;
+            let mut tau = 0;
+            while tau + 8 <= lags_total {
+                let mut acc = [0.0f32; 8];
+                for i in 0..200 {
+                    let x = a[i];
+                    let b = &a[tau + i..tau + i + 8];
+                    for l in 0..8 {
+                        let v = x - b[l];
+                        acc[l] = acc[l] + v * v;
+                    }
+                }
+                difference[tau..tau + 8].copy_from_slice(&acc);
+                tau += 8;
+            }
+            while tau < lags_total {
                 let b = &a[tau..];
                 let mut s = 0.0f32;
                 for i in 0..200 {
@@ -310,6 +327,7 @@ pub fn yin_difference(history: &SignalHistory, center: i32, lags: &[f32; PITCH_C
                     s = s + v * v;
                 }
                 difference[tau] = s;
+                tau += 1;
             }
         } else {
             for tau in 0..=max_lag {

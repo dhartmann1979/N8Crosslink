@@ -209,34 +209,72 @@ import_zello_keys() {
 
 # ---------------------------------------------------------------- N8schicht-Vocoder
 # Software-AMBE+2 für DMR: Fork des Codecs aus DroidStar (Doug McLain, GPL-3.0-or-later).
-# Die Quellen liegen im Repository (third_party/n8schicht-vocoder) und werden hier mit g++
-# gebaut – kein Download nötig. Die Bibliothek läuft in einem eigenen Prozess der Bridge.
+# Seit 1.40.0 in Rust: der Worker lib/n8vocoder-worker (ein statisches Programm) liegt fertig gebaut
+# im Repository (third_party/n8schicht-vocoder/prebuilt/<arch>) – kein Compiler, kein Download.
+# Ohne passendes Programm wird mit cargo gebaut (falls vorhanden). Die C++-Bibliothek libn8vocoder.so
+# wird weiter gebaut: Rückfall (Python-Worker), Tests und Werkzeuge. Beide rechnen bitgleich.
 VOC_SRC="$APP_DIR/third_party/n8schicht-vocoder"
 VOC_DIR="$APP_DIR/lib"
 VOC_LIB="$VOC_DIR/libn8vocoder.so"
+VOC_WORKER="$VOC_DIR/n8vocoder-worker"
 
 voc_probe() { cli vocoder-test --mode n8vocoder 2>&1 | tail -1; }
-voc_hash() { (cd "$VOC_SRC" && cat VERSION UPSTREAM_COMMIT build.sh src/*) | sha256sum | cut -c1-16; }
+voc_hash() { (cd "$VOC_SRC" && cat VERSION UPSTREAM_COMMIT build.sh src/* rust/Cargo.toml rust/src/*.rs rust/src/bin/*.rs prebuilt/*/* 2>/dev/null) | sha256sum | cut -c1-16; }
+voc_arch() {
+  case "$(uname -m)" in
+    x86_64|amd64) echo x86_64 ;;
+    aarch64|arm64) echo aarch64 ;;
+    armv7*|armv8l) echo armv7 ;;
+    *) echo "" ;;
+  esac
+}
+install_worker() {   # Rust-Worker: fertiges Programm für diese Architektur, sonst cargo
+  local a tmp="$VOC_WORKER.new" out tdir
+  a=$(voc_arch); rm -f "$tmp"
+  if [[ -n "$a" && -f "$VOC_SRC/prebuilt/$a/n8vocoder-worker" ]]; then
+    install -m 755 "$VOC_SRC/prebuilt/$a/n8vocoder-worker" "$tmp"
+  elif command -v cargo >/dev/null && [[ -f "$VOC_SRC/rust/Cargo.toml" ]]; then
+    info "Kein fertiges Programm für $(uname -m) – baue den Rust-Worker mit cargo …"
+    tdir=$(mktemp -d)
+    if ! out=$(cd "$VOC_SRC/rust" && cargo build --release --offline --bin n8vocoder-worker --target-dir "$tdir" 2>&1); then
+      warn "cargo-Bau fehlgeschlagen:"; echo "$out" | tail -5; rm -rf "$tdir"; return 1
+    fi
+    install -m 755 "$tdir/release/n8vocoder-worker" "$tmp"; rm -rf "$tdir"
+  else
+    warn "Kein Rust-Worker für $(uname -m) und kein cargo – Python-Worker mit libn8vocoder.so wird genutzt"
+    rm -f "$VOC_WORKER"; return 1
+  fi
+  if out=$("$tmp" --version 2>&1) && [[ "$out" == N8schicht-Vocoder* ]]; then
+    mv -f "$tmp" "$VOC_WORKER"; chown root:root "$VOC_WORKER"; chmod 755 "$VOC_WORKER"
+    ok "Rust-Worker eingerichtet – $out"; return 0
+  fi
+  rm -f "$tmp" "$VOC_WORKER"; warn "Rust-Worker läuft hier nicht ($out) – Python-Worker wird genutzt"; return 1
+}
 build_vocoder() {   # build_vocoder [force]
-  local force="${1:-}" out h
+  local force="${1:-}" out h libok=0
   [[ -f "$VOC_SRC/build.sh" ]] || { warn "Quellen des N8schicht-Vocoders fehlen ($VOC_SRC)"; return 1; }
   h=$(voc_hash)
-  if [[ -z "$force" && -f "$VOC_LIB" && "$(cat "$VOC_DIR/libn8vocoder.ref" 2>/dev/null)" == "$h" ]]; then
+  if [[ -z "$force" && ( -f "$VOC_LIB" || -x "$VOC_WORKER" ) && "$(cat "$VOC_DIR/libn8vocoder.ref" 2>/dev/null)" == "$h" ]]; then
     out=$(voc_probe); [[ "$out" == OK* ]] && { ok "N8schicht-Vocoder aktuell – $out"; return 0; }
   fi
-  info "Baue N8schicht-Vocoder $(cat "$VOC_SRC/VERSION") …"
-  command -v g++ >/dev/null || apt-get install -y -qq g++ >/dev/null || { warn "Compiler (g++) nicht installierbar"; return 1; }
+  info "Richte N8schicht-Vocoder $(cat "$VOC_SRC/VERSION") ein …"
   install -d -m 755 -o root -g root "$VOC_DIR"
-  if ! out=$(bash "$VOC_SRC/build.sh" "$VOC_LIB.new" 2>&1); then
-    warn "Bauen fehlgeschlagen:"; echo "$out" | tail -8; rm -f "$VOC_LIB.new"; return 1
+  install_worker || true
+  if ! command -v g++ >/dev/null; then apt-get install -y -qq g++ >/dev/null 2>&1 || warn "Compiler (g++) nicht installierbar – nur Rust-Worker"; fi
+  if command -v g++ >/dev/null; then
+    if out=$(bash "$VOC_SRC/build.sh" "$VOC_LIB.new" 2>&1); then
+      mv -f "$VOC_LIB.new" "$VOC_LIB"; chown root:root "$VOC_LIB"; chmod 644 "$VOC_LIB"; libok=1
+    else
+      warn "Bauen der C++-Bibliothek fehlgeschlagen:"; echo "$out" | tail -8; rm -f "$VOC_LIB.new"
+    fi
   fi
-  mv -f "$VOC_LIB.new" "$VOC_LIB"; chown root:root "$VOC_LIB"; chmod 644 "$VOC_LIB"
+  [[ $libok == 1 || -x "$VOC_WORKER" ]] || return 1
   echo "$h" > "$VOC_DIR/libn8vocoder.ref"; chmod 644 "$VOC_DIR/libn8vocoder.ref"
   rm -f "$VOC_DIR/libambe2.so" "$VOC_DIR/libambe2.ref"                       # Bau aus 1.4/1.5
   rm -rf /usr/local/src/n8crosslink-droidstar                                 # Quellen-Download aus 1.4/1.5
   out=$(voc_probe)
-  if [[ "$out" == OK* ]]; then ok "N8schicht-Vocoder gebaut und getestet – $out"; return 0; fi
-  warn "N8schicht-Vocoder gebaut, Test fehlgeschlagen: $out"; return 1
+  if [[ "$out" == OK* ]]; then ok "N8schicht-Vocoder eingerichtet und getestet – $out"; return 0; fi
+  warn "N8schicht-Vocoder eingerichtet, Test fehlgeschlagen: $out"; return 1
 }
 
 # md380-emu wird nicht mehr gebraucht (ersetzt durch den N8schicht-Vocoder) und wird restlos entfernt:
@@ -559,6 +597,7 @@ if [[ "${1:-}" == "--diagnose" ]]; then
     systemd-run --quiet --wait --pipe -p User="$SVC_USER" -p AmbientCapabilities=CAP_NET_BIND_SERVICE \
       "$APP_DIR/venv/bin/python" -c "import socket;s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(('0.0.0.0',$PORT));print('Port $PORT: OK')" 2>&1 || true
   fi
+  echo "== Rust-Worker: $([[ -x "$VOC_WORKER" ]] && "$VOC_WORKER" --version 2>&1 || echo 'nicht eingerichtet (Python-Worker)')"
   echo "== N8schicht-Vocoder: $([[ -f "$VOC_LIB" ]] && echo "$VOC_LIB ($(cat "$VOC_SRC/VERSION" 2>/dev/null), Bau $(cat "$VOC_DIR/libn8vocoder.ref" 2>/dev/null))" || echo 'nicht gebaut'); md380-emu: $(dpkg -s md380-emu >/dev/null 2>&1 || [[ -d /opt/md380-emu ]] && echo 'noch vorhanden – wird beim Update entfernt' || echo 'entfernt')"
   echo "== Vocoder-Test: $( (cd "$APP_DIR" && runuser -u "$SVC_USER" -- env N8X_DB="$DB" "$APP_DIR/venv/bin/python" -m n8crosslink.cli vocoder-test) 2>&1 | tail -1)"
   echo "== Zello-Schlüssel: $(cli zello-key-info 2>&1 | tail -1); Schlüsseldateien: $(find "$APP_DIR" -maxdepth 2 -iname 'zello*.key' 2>/dev/null | wc -l)"
@@ -652,6 +691,7 @@ cp -r "$SRC_DIR/n8crosslink" "$SRC_DIR/requirements.txt" "$APP_DIR/"
 rm -rf "$APP_DIR/third_party"; mkdir -p "$APP_DIR/third_party"
 cp -r "$SRC_DIR/third_party/n8schicht-vocoder" "$APP_DIR/third_party/"
 chmod 755 "$APP_DIR/third_party/n8schicht-vocoder/build.sh"
+rm -rf "$APP_DIR/third_party/n8schicht-vocoder/rust/target"                    # Bauordner einer Entwicklerkopie
 cp "$SRC_DIR/install.sh" "$SRC_DIR/update.sh" "$SRC_DIR/uninstall.sh" "$SRC_DIR/n8x-certs.sh" "$APP_DIR/" 2>/dev/null || true
 mkdir -p "$APP_DIR/scripts"; cp "$SRC_DIR/scripts/n8-admin.sh" "$SRC_DIR/scripts/n8-admin.conf" "$APP_DIR/scripts/" 2>/dev/null || true   # Keep-Alive (N8 Admin-Kit)
 mkdir -p "$APP_DIR/systemd"; cp "$SRC_DIR"/systemd/*.service "$SRC_DIR"/systemd/*.path "$APP_DIR/systemd/" 2>/dev/null || true   # für die Reparatur

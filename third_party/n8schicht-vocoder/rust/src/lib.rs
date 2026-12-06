@@ -2,7 +2,7 @@
 //! `third_party/n8schicht-vocoder/src` (a fork of the DroidStar `mbe` codec, GPL-3.0-or-later).
 //!
 //! The port is bit-exact: with the same options it writes the same frames and the same audio as the C++ library
-//! (`tests/vocoder_bitexact.py` checks it). The arithmetic keeps the C++ order of operations on purpose
+//! (`tests/vocoder/bitexact.py` checks it). The arithmetic keeps the C++ order of operations on purpose
 //! (no reassociation, no fused multiply-add).
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments, clippy::manual_range_contains)]
 
@@ -23,7 +23,6 @@ pub mod ffi;
 pub mod fft;
 pub mod frame;
 pub mod pitch;
-pub mod postfilter;
 pub mod shape;
 pub mod synth;
 pub mod tables;

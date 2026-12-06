@@ -117,6 +117,20 @@ def find_n8vocoder_lib(cfg: dict | None = None) -> str | None:
 
 find_droidstar_lib = find_n8vocoder_lib          # alter Name (Tests, Fremdskripte)
 
+WORKER_NAME = "n8vocoder-worker"
+
+
+def find_n8vocoder_worker(cfg: dict | None = None) -> str | None:
+    """Sucht den eigenständigen Rust-Worker (seit 1.40.0). N8X_VOCODER_ENGINE=python erzwingt den Python-Worker."""
+    if os.environ.get("N8X_VOCODER_ENGINE", "").lower() == "python" or (cfg or {}).get("n8vocoder_engine") == "python":
+        return None
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for p in ((cfg or {}).get("n8vocoder_worker") or "", os.environ.get("N8X_VOCODER_WORKER", ""),
+              os.path.join(here, "lib", WORKER_NAME), "/opt/n8crosslink/lib/" + WORKER_NAME):
+        if p and os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
 # ------------------------------------------------------------------ Klang-Einstellungen
 # Abstimmung „N8schicht“: Grundlage mit STOI/PESQ an deutschen Testsätzen gemessen (docs/VOCODER.md),
 # seit 1.9.1 im Livebetrieb nach Gehör nachgeschärft (etwas lauter, heller, klarer, robuster bei Bitfehlern).
@@ -209,13 +223,17 @@ def params_for_ui(cfg: dict) -> list[dict]:
 
 
 class N8VocoderWorker:
-    """Client für ``n8crosslink.ambe_worker`` – der Codec läuft in einem eigenen Prozess.
+    """Client für den Vocoder-Prozess – der Codec läuft immer in einem eigenen Prozess.
 
-    Alle Aufrufe laufen nacheinander (Lock, FIFO). Antwortet der Prozess nicht oder ist er
-    abgestürzt, wird er beendet und beim nächsten Aufruf neu gestartet."""
+    Bevorzugt den Rust-Worker ``lib/n8vocoder-worker`` (ein Programm, kein Python, ≈ 3 MB RAM);
+    fehlt er oder startet er nicht, läuft ``n8crosslink.ambe_worker`` mit ``libn8vocoder.so``
+    (gleiches Protokoll, bitgleiches Ergebnis). Alle Aufrufe laufen nacheinander (Lock, FIFO).
+    Antwortet der Prozess nicht oder ist er abgestürzt, wird er beendet und beim nächsten Aufruf neu gestartet."""
 
-    def __init__(self, lib: str, options: dict) -> None:
-        self.lib = lib
+    def __init__(self, lib: str | None, options: dict, worker: str | None = "auto") -> None:
+        self.lib = lib or ""
+        self.worker = find_n8vocoder_worker() if worker == "auto" else (worker or None)
+        self.engine = ""
         self.options = options
         self.proc: asyncio.subprocess.Process | None = None
         self.lock = asyncio.Lock()
@@ -227,19 +245,40 @@ class N8VocoderWorker:
         self._killed_by_us = False
 
     async def _spawn(self) -> None:
+        if self.worker:
+            try:
+                await self._start([self.worker])
+                v = await self._xfer(b"V", b"", 5.0)
+                if v:
+                    self.engine = "rust"
+                    await self._configure(v)
+                    return
+            except OSError as e:
+                log.warning("N8schicht-Vocoder: Rust-Worker %s startet nicht (%s)", self.worker, e)
+            log.warning("N8schicht-Vocoder: Rust-Worker %s antwortet nicht – weiter mit dem Python-Worker", self.worker)
+            await self._kill()
+            self.worker = None
+        if not self.lib:
+            raise RuntimeError("N8schicht-Vocoder: weder Rust-Worker noch libn8vocoder.so vorhanden")
         # -X faulthandler: stürzt der C-Code ab, schreibt Python den Stack nach stderr – wird mitgeschnitten
+        await self._start([sys.executable, "-X", "faulthandler", "-m", "n8crosslink.ambe_worker", self.lib])
+        self.engine = "python"
+        await self._configure(None)
+
+    async def _start(self, cmd: list[str]) -> None:
         self._killed_by_us = False
         self.proc = await asyncio.create_subprocess_exec(
-            sys.executable, "-X", "faulthandler", "-m", "n8crosslink.ambe_worker", self.lib,
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            *cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         self._err_task = asyncio.ensure_future(self._read_err(self.proc))
+
+    async def _configure(self, version: bytes | None) -> None:
         r = await self._xfer(b"O", json.dumps(self.options).encode(), 10.0)
         if r is not None:
             self.bad_options = json.loads(r or b"{}").get("bad", [])
             if self.bad_options:
                 log.warning("N8schicht-Vocoder: unbekannte Optionen %s", self.bad_options)
-        v = await self._xfer(b"V", b"", 5.0)
+        v = version if version is not None else await self._xfer(b"V", b"", 5.0)
         self.version = (v or b"").decode(errors="replace")
 
     async def _read_err(self, p: asyncio.subprocess.Process) -> None:
@@ -260,7 +299,7 @@ class N8VocoderWorker:
         rc = p.returncode if p is not None else None
         reason = (f"Vocoder-Prozess abgestürzt: {_signame(rc)} – wird neu gestartet" if rc is not None and not self._killed_by_us
                   else f"Vocoder-Prozess antwortet nicht ({why}) – beendet und neu gestartet")
-        detail = f"Bibliothek: {self.lib}\nVersion: {self.version}\nNeustarts bisher: {self.restarts}\n\nAusgabe des Prozesses (stderr):\n" \
+        detail = f"Programm: {self.worker or self.lib}\nVersion: {self.version}\nNeustarts bisher: {self.restarts}\n\nAusgabe des Prozesses (stderr):\n" \
                  + ("\n".join(self.stderr_tail) or "(keine)")
         if CRASH_NOTE is not None:
             try:
@@ -375,17 +414,18 @@ class Vocoder:
         try:
             if self.mode == "n8vocoder":
                 lib = find_n8vocoder_lib(self.cfg)
-                if not lib:
+                worker = find_n8vocoder_worker(self.cfg)
+                if not lib and not worker:
                     raise RuntimeError("N8schicht-Vocoder nicht gebaut – Admin → Vocoder → „Vocoder bauen“ "
                                        "oder sudo /opt/n8crosslink/install.sh --build-vocoder")
                 eff = effective_options(self.cfg)
-                self.codec = N8VocoderWorker(lib, eff)
+                self.codec = N8VocoderWorker(lib, eff, worker)
                 self._set_post(eff)
                 pcm = await self.decode(AMBE_SILENCE)
                 self.product = ""
                 self.version = self.codec.version
                 self.online = pcm is not None and len(pcm) == 320
-                log.info("N8schicht-Vocoder (%s, %s) bereit: %s", lib, self.version, self.online)
+                log.info("N8schicht-Vocoder (%s, %s) bereit: %s", self.codec.worker or lib, self.version, self.online)
                 return
             if self.mode == "ambeserver":
                 host = self.cfg.get("ambeserver_host", "127.0.0.1")

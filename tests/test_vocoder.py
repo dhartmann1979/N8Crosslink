@@ -135,11 +135,43 @@ async def n8vocoder() -> int:
     await v.stop()
     print(f"N8schicht-Vocoder {st['version']}: {r}, Stille-RMS {rms:.0f}, Bitfehler-Spitze {worst}, "
           f"Pegel {l1:.0f}->{l2:.0f}, Neustarts {st['restarts']}, Fehlrahmen {st['erasures']}")
+    fails += await engines()
     if fails:
         print("FEHLER N8schicht-Vocoder:", "; ".join(fails))
         return 1
     print("OK (N8schicht-Vocoder)")
     return 0
+
+
+async def engines() -> list[str]:
+    """Seit 1.40.0: Rust-Worker und Python-Worker (libn8vocoder.so) rechnen bitgleich;
+    startet der Rust-Worker nicht, übernimmt der Python-Worker."""
+    from n8crosslink.vocoder import N8VocoderWorker, effective_options, find_n8vocoder_lib, find_n8vocoder_worker
+    lib, worker = find_n8vocoder_lib(), find_n8vocoder_worker()
+    if not (lib and worker):
+        print("– Rust-Worker oder libn8vocoder.so fehlt – Vergleich übersprungen")
+        return []
+    fails = []
+    opts = effective_options({})
+    rs, py = N8VocoderWorker(lib, opts, worker), N8VocoderWorker(lib, opts, None)
+    t = np.arange(160 * 60) / 8000
+    x = ((np.sin(2 * np.pi * 180 * t) + 0.5 * np.sin(2 * np.pi * 1300 * t)) * 6000 * (t % 0.6 < 0.4)).astype("<i2")
+    same = 0
+    for i in range(60):
+        blk = x[i * 160:(i + 1) * 160].tobytes()
+        a, b = await rs.call(b"E", blk), await py.call(b"E", blk)
+        c, d = await rs.call(b"D", a), await py.call(b"D", b)
+        same += a == b and c == d
+    if rs.engine != "rust" or py.engine != "python" or same != 60:
+        fails.append(f"Rust/Python: {rs.engine}/{py.engine}, gleich {same}/60")
+    await rs.close(); await py.close()
+    broken = N8VocoderWorker(lib, opts, "/bin/false")          # startet, antwortet aber nicht
+    r = await broken.call(b"D", bytes(9))
+    if r is None or broken.engine != "python":
+        fails.append(f"Rückfall auf Python-Worker: {broken.engine}")
+    await broken.close()
+    print(f"Rust-Worker {rs.version} ⇄ Python-Worker: {same}/60 Rahmen bitgleich, Rückfall → {broken.engine}")
+    return fails
 
 
 if __name__ == "__main__":

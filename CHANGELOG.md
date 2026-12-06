@@ -2,6 +2,20 @@
 
 Alle Änderungen an N8 Crosslink. Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.39.1] – 2026-12-06
+
+### 🧰 N8 Guard 1.2.1 – Pfade ohne Rücksicht auf Groß-/Kleinschreibung
+
+**Was neu ist**
+- `n8_guard.py` ist jetzt **1.2.1** und wieder dieselbe Datei wie im Portal (adn-frn-server 2.79.0), im N8-HotSpot (3.5.2) und
+  in den anderen N8-Systemen.
+- Die Pfade mit größerer Grenze (`big=…`, seit 1.2) gelten jetzt **ohne Rücksicht auf Groß-/Kleinschreibung**. Das Portal braucht
+  das für ActiveSync und EWS (`/Microsoft-Server-ActiveSync`, `/EWS/Exchange.asmx`); für N8 Crosslink ändert sich an den Grenzen nichts.
+
+**Technik**
+- Test: `test_big_body_prefix_ignores_case` (`tests/test_n8_guard.py`).
+- Doku: [Sicherheit → N8 Guard](docs/SICHERHEIT.md).
+
 ## [1.39.0] – 2026-12-06
 
 ### 🛡️ Härtung wie im N8-HotSpot – strenge Content-Security-Policy, WebSocket nur von der eigenen Seite

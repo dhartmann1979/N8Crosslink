@@ -119,3 +119,15 @@ def test_big_body_only_for_named_paths():
     too_big = [(b"content-length", b"20000")]
     assert _run(g, _scope(path="/api/admin/restore", method="POST", headers=too_big))[0]["status"] == 413
     assert g.body_limit("/api/x") == 100 and g.body_limit("/api/admin/restore") == 10_000
+
+
+def test_big_body_prefix_ignores_case():
+    """1.2.1: ActiveSync/EWS clients write their paths in any case – the big limit must still apply."""
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+    g = G.Guard(app, max_body=100, big=(("/Microsoft-Server-ActiveSync", 10_000),))
+    big = [(b"content-length", b"5000")]
+    for path in ("/Microsoft-Server-ActiveSync", "/microsoft-server-activesync", "/MICROSOFT-SERVER-ACTIVESYNC"):
+        assert _run(g, _scope(path=path, method="POST", headers=big))[0]["status"] == 200
+    assert g.body_limit("/microsoft-server-ACTIVESYNC") == 10_000 and g.body_limit("/other") == 100

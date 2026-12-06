@@ -106,6 +106,8 @@ Seit dem Sicherheits-Update im November 2026 läuft in allen N8-Systemen derselb
 | WebSocket-Verbindungen | 60 neue pro Minute, höchstens 24 gleichzeitig | Verbindung wird abgelehnt |
 | Größe einer Anfrage | 4 MB (seit 1.39; *Backup einspielen* 64 MB, Vocoder-Vorschau mit WAV 12 MB, Zello-Avatar 8 MB) – auch ohne Längenangabe gezählt | `413 Payload Too Large` |
 
+Seit N8 Guard 1.2.1 gelten die Pfade mit größerer Grenze ohne Rücksicht auf Groß-/Kleinschreibung.
+
 Dazu kommt die **Login-Sperre**: 5 Fehlversuche für denselben Benutzernamen oder 10 Fehlversuche von derselben IP innerhalb von
 15 Minuten sperren für 15 Minuten (`429`, mit Hinweis in der Anmeldemaske). Eine erfolgreiche Anmeldung setzt den Zähler zurück.
 Die Sperre gilt auch für Anmeldungen, deren Benutzername gar nicht existiert – von außen ist nicht zu erkennen, ob es ihn gibt.

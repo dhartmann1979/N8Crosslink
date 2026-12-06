@@ -5,7 +5,7 @@
   At most ``ws_per_ip`` websockets per IP at the same time.
 * **Big requests:** a request body larger than ``max_body`` is refused with ``413`` before it is read – also a body without
   ``Content-Length`` (``Transfer-Encoding: chunked``): it is counted while it arrives and cut off at ``max_body`` (1.1).
-  ``big=(("/api/admin/restore", 64 * 1024 * 1024),)`` allows a larger body only for the named path prefixes (1.2) – so
+  ``big=(("/api/admin/restore", 64 * 1024 * 1024),)`` allows a larger body only for the named path prefixes (1.2, case-insensitive since 1.2.1) – so
   ``max_body`` can stay small for everything else.
 * **Password guessing:** ``Guard.login_allowed(ip, user)`` / ``login_failed`` / ``login_ok`` – after 10 failed logins per IP
   or 5 per IP and user within 15 minutes the login is locked for 15 minutes (``429``), whatever the password.
@@ -22,7 +22,7 @@ import time
 from collections import OrderedDict
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 
 class Bucket:
@@ -43,7 +43,7 @@ class Guard:
         self.limits = {"api": api_per_min, "page": page_per_min, "auth": auth_per_min, "ws": ws_per_min}
         self.ws_per_ip, self.max_body, self.max_ips = ws_per_ip, max_body, max_ips
         self.auth_paths, self.exempt, self.trusted = auth_paths, exempt, trusted
-        self.big = tuple((str(p), int(n)) for p, n in big)
+        self.big = tuple((str(p).lower(), int(n)) for p, n in big)
         self.buckets: "OrderedDict[Tuple[str, str], Bucket]" = OrderedDict()
         self.ws_open: Dict[str, int] = {}
         self.blocked = 0
@@ -91,8 +91,9 @@ class Guard:
 
     def body_limit(self, path: str) -> int:
         """Largest body for this path: ``max_body``, or the limit of a ``big`` prefix (1.2)."""
+        low = path.lower()                   # 1.2.1: ohne Rücksicht auf Groß-/Kleinschreibung (ActiveSync, EWS)
         for p, n in self.big:
-            if path.startswith(p):
+            if low.startswith(p):
                 return n
         return self.max_body
 

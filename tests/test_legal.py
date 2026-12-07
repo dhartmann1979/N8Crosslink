@@ -94,7 +94,7 @@ def test_ticker_comes_through_this_server():
     assert len(seen) == 1                                             # viele Besucher, ein Abruf beim Portal
     html = c.get("/").text
     assert "/static/crosslink-boot.js" in html and "N8Kit.ticker(" in c.get("/static/crosslink-boot.js").text   # 1.39: kein Inline-Skript
-    assert "version: '1.7.0'" in c.get("/static/n8-kit.js").text
+    assert "version: '1.8.0'" in c.get("/static/n8-kit.js").text
 
 
 if __name__ == "__main__":

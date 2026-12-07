@@ -2,6 +2,29 @@
 
 Alle Änderungen an N8 Crosslink. Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.40.2] – 2026-12-07
+
+### ⬆️ Update-Fenster: kein falsches „zurückgenommen“ mehr
+
+**Was behoben ist**
+- Das Update-Fenster meldete seit einigen Versionen bei „Weboberfläche wird geprüft“ **„Das Update wurde zurückgenommen“**, obwohl
+  das Update danach drauf war. Ursache: Das Fenster wartete nur **20 Sekunden** auf den Neustart. Dauert das Einspielen länger (Pakete,
+  Vocoder), lief zu dem Zeitpunkt noch die alte Version – und das wurde als Rücknahme gedeutet.
+- Jetzt wartet das Fenster, bis der Dienst wirklich neu gestartet ist, die neue Version meldet oder das Update-Skript sein Ergebnis
+  geschrieben hat. „Zurückgenommen“ steht nur noch da, wenn das Update-Skript das für **diesen** Lauf auch so festgehalten hat.
+  Ist noch nichts entschieden, heißt es „Das Update läuft noch …“ statt einer falschen Fehlermeldung.
+- Gut zu wissen: Eine echte Rücknahme setzt nur das **Programm** zurück. Der Datenordner (`data/`, Datenbank mit allen Einstellungen)
+  wird beim Update und bei der Rücknahme nie angefasst.
+
+| | Vorher | Nachher |
+|---|---|---|
+| Einspielen dauert > 20 s | „zurückgenommen“ (falsch) | wartet auf Neustart bzw. Ergebnis, dann „Update installiert“ |
+| Ergebnis noch offen | „zurückgenommen“ | „Das Update läuft noch …“ |
+| Echte Rücknahme | „zurückgenommen“ | unverändert „zurückgenommen“ mit Meldung |
+
+**Technik**
+- N8 Kit 1.8.0 (`web/static/n8-kit.js`, `N8Kit.update.run`) – gleiche Änderung gehört in die anderen N8-Systeme.
+
 ## [1.40.1] – 2026-12-07
 
 ### 💾 Speichern wird nachgelesen – nichts geht mehr still verloren

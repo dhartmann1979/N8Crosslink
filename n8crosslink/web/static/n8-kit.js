@@ -1,5 +1,5 @@
 /*
- * N8 Kit 1.7.0 – shared by the N8schicht web interfaces
+ * N8 Kit 1.8.0 – shared by the N8schicht web interfaces
  * (N8 Crosslink, HBlink4-FreeRadioID, adn-frn-server, N8-HotSpot).
  * The same file is in every repository; change it in one, copy it to the others.
  *
@@ -579,12 +579,20 @@
                 if (res && res.restart === false) { step(2, 'done'); finish(true, esc(t(res.message || 'Update installiert.'))); return; }
                 step(1, 'run');
                 const t0 = Date.now();
-                let wentDown = false, seen = null;
+                let wentDown = false, seen = null, done = null;
+                // Ergebnis des Update-Skripts (data/update.result) – nur eines aus DIESEM Lauf zählt
+                const result = async () => { try { const d = await (await fetch(o.resultUrl || '/api/admin/update-log', { credentials: 'same-origin', cache: 'no-store' })).json();
+                    const r = d && d.result; return r && r.time && r.time * 1000 >= t0 - 15000 ? r : null; } catch (e) { return null; } };
                 await new Promise(r => setTimeout(r, 2500));
+                // 1.8.0: warten, bis der Dienst wirklich neu gestartet hat, die neue Version meldet oder das Skript fertig ist –
+                // vorher brach die Schleife nach 20 s ab; dauerte das Einspielen länger (pip, Vocoder), lief noch die alte
+                // Version und es hieß fälschlich „zurückgenommen“, obwohl das Update danach drauf war.
                 while (Date.now() - t0 < (o.timeout || 240000)) {
                     try {
                         seen = await o.version();
-                        if (wentDown || Date.now() - t0 > 20000 || (seen && o.to && String(seen).indexOf(o.to) >= 0)) break;
+                        if (seen && o.to && String(seen).indexOf(o.to) >= 0) break;
+                        if (wentDown) { done = await result(); if (done || Date.now() - t0 > 90000) break; }
+                        else if (Date.now() - t0 > 20000 && (done = await result())) break;
                     } catch (e) { wentDown = true; }
                     await new Promise(r => setTimeout(r, 2000));
                 }
@@ -594,9 +602,10 @@
                 if (seen == null) { step(2, 'bad'); finish(false, esc(t('Der Dienst antwortet noch nicht. Bitte in ein paar Minuten neu laden oder das Update-Protokoll ansehen.'))); return; }
                 if (o.to && String(seen).indexOf(o.to) < 0 && o.from && String(seen).indexOf(o.from) >= 0) {
                     // the version did not change: was it rolled back, or did the update not even start? (data/update.result)
-                    let r = null;
-                    try { const d = await (await fetch(o.resultUrl || '/api/admin/update-log', { credentials: 'same-origin', cache: 'no-store' })).json(); r = d && d.result; } catch (e) { r = null; }
-                    const fresh = r && !r.ok && r.time && r.time * 1000 >= t0 - 15000;
+                    const r = done || await result();
+                    if (!r) { step(2, 'bad'); finish(false, esc(t('Das Update läuft noch oder der Dienst ist noch nicht neu gestartet. Bitte in ein paar Minuten neu laden – das Ergebnis steht unter System → Update.'))); return; }
+                    if (r.ok) { step(2, 'done'); finish(true, esc(t('Update installiert. Die Seite wird neu geladen …'))); if (o.reload !== false) setTimeout(() => location.reload(), 1800); return; }
+                    const fresh = true;
                     if (fresh && !/zurück/i.test(r.message || '')) {          // stopped before anything was changed
                         step(0, 'bad');
                         finish(false, esc(t('Nicht aktualisiert – es läuft unverändert die bisherige Version.')) + ' <b>' + esc(seen) + '</b><br>' + esc(t(r.message || ''))
@@ -1175,6 +1184,7 @@
             'Update installiert. Die Seite wird neu geladen …': 'Update installed. Reloading the page …',
             'Update installiert.': 'Update installed.',
             'Das Update wurde zurückgenommen – es läuft wieder die vorherige Version.': 'The update was rolled back – the previous version is running again.',
+            'Das Update läuft noch oder der Dienst ist noch nicht neu gestartet. Bitte in ein paar Minuten neu laden – das Ergebnis steht unter System → Update.': 'The update is still running or the service has not restarted yet. Please reload in a few minutes – the result is under System → Update.',
             'Nicht aktualisiert – es läuft unverändert die bisherige Version.': 'Not updated – the previous version keeps running unchanged.',
             'Diesen Befund löschen': 'Delete this record', 'Angezeigte löschen': 'Delete shown', 'Alle löschen': 'Delete all',
             'Die angezeigten Befunde samt Protokoll löschen?': 'Delete the shown records with their logs?',
@@ -1356,7 +1366,7 @@
     }
 
     window.N8Kit = {
-        version: '1.7.0',
+        version: '1.8.0',
         lang: () => lang, langs: () => LANGS.map(l => ({ code: l, name: LANG_INFO[l][0], short: LANG_INFO[l][1], locale: LANG_INFO[l][2] })),
         locale, setLang, t, langSwitch, esc, fmtTime, userMenu, dropdown,
         login: { open: loginOpen, close: loginClose },

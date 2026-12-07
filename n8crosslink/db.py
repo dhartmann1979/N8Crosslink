@@ -288,6 +288,31 @@ class Database:
                                   (section, key, json.dumps(val)))
             self.conn.commit()
 
+    def verify_section(self, section: str, values: dict) -> list[str]:
+        """Nach dem Speichern frisch aus der Datei lesen (neue Verbindung) und vergleichen – Schlüssel, die nicht angekommen sind.
+        Fängt ab, was sonst still verloren ginge: schreibgeschützte Datei, fremder Besitzer der -wal/-shm, falsche Datenbank."""
+        if section not in DEFAULTS:
+            return list(values)
+        try:
+            con, _ = n8_dbcrypt.connect(self.path, self.key)
+        except Exception:  # noqa: BLE001
+            return list(values)
+        try:
+            rows = {r[0]: r[1] for r in con.execute("SELECT key, value FROM settings WHERE section=?", (section,))}
+        finally:
+            con.close()
+        bad = []
+        for key, val in values.items():
+            if key not in DEFAULTS[section] or ((section, key) in SECRET_KEYS and val in ("", None, "********")):
+                continue
+            try:
+                ok = key in rows and json.loads(rows[key]) == val
+            except json.JSONDecodeError:
+                ok = False
+            if not ok:
+                bad.append(key)
+        return bad
+
     @staticmethod
     def public_config(cfg: dict) -> dict:
         out = copy.deepcopy(cfg)

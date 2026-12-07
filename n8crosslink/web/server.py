@@ -633,9 +633,23 @@ def create_app(bridge) -> FastAPI:  # noqa: ANN001, C901
 
     @app.post("/api/admin/config")
     async def save_config(data: dict = Body(...), _: str = Depends(require_admin)) -> dict:
+        unknown = [s for s in data if s not in DEFAULTS or not isinstance(data[s], dict)]
+        if unknown:   # nie still verwerfen – z. B. neue Seite, aber alter Dienst (nach dem Update nicht neu gestartet)
+            raise HTTPException(400, f"Unbekannter Bereich {', '.join(map(str, unknown))} – läuft noch eine ältere Version? "
+                                     "Dienst neu starten (System → 🧩 Dienste) und noch einmal speichern.")
         for section, values in data.items():
-            if section in DEFAULTS and isinstance(values, dict):
-                db.save_section(section, _coerce(section, values))
+            vals = _coerce(section, values)
+            try:
+                db.save_section(section, vals)
+            except Exception as e:  # noqa: BLE001 – z. B. „attempt to write a readonly database“
+                bridge.router.event("error", f"Einstellungen ({section}) nicht gespeichert: {e}")
+                raise HTTPException(500, f"Nicht gespeichert – die Datenbank meldet: {e}. "
+                                         "System → 🔐 Berechtigungen & sudo → Prüfen/Reparieren.") from e
+            bad = await asyncio.to_thread(db.verify_section, section, vals)
+            if bad:
+                bridge.router.event("error", f"Einstellungen ({section}) nicht in der Datenbank angekommen: {', '.join(bad)}")
+                raise HTTPException(500, f"Nicht gespeichert: {', '.join(bad)} fehlt beim Nachlesen aus der Datenbank "
+                                         f"({db.path}). Bitte Rechte des Datenordners prüfen (System → 🔐 Berechtigungen & sudo).")
         new = db.load_config()
         # Routing, Texte und Pegel greifen sofort, der Rest nach Neustart
         bridge.cfg["routes"].update(new["routes"])

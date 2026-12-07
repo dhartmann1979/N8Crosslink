@@ -2,6 +2,29 @@
 
 Alle Änderungen an N8 Crosslink. Versionierung nach [SemVer](https://semver.org/lang/de/).
 
+## [1.40.1] – 2026-12-07
+
+### 💾 Speichern wird nachgelesen – nichts geht mehr still verloren
+
+**Was neu ist**
+- Nach jedem **💾 Speichern** liest N8 Crosslink die Werte **sofort frisch aus der Datenbankdatei** (eigene Verbindung, auch verschlüsselt)
+  und vergleicht sie. Fehlt etwas, gibt es **kein „✅ Gespeichert“** mehr, sondern eine klare Meldung: welche Felder, welche Datei,
+  was zu tun ist. Der Fehler steht als roter Balken über dem Formular, bis wieder gespeichert wird, und im Ereignisprotokoll.
+- Meldet die Datenbank beim Schreiben einen Fehler (z. B. „attempt to write a readonly database“), kommt er jetzt ins Webinterface.
+- **Unbekannte Bereiche werden nicht mehr still verworfen.** Typischer Fall: nach einem Update ist die Seite schon neu (z. B. 🚪 Raum 2),
+  der Dienst läuft aber noch in der alten Version – jetzt heißt es „Unbekannter Bereich … – Dienst neu starten“.
+- Nach dem Speichern zeigt das Formular, **was wirklich in der Datenbank steht** (vorher blieben die getippten Werte stehen, auch wenn
+  nichts gespeichert war – das fiel erst nach einem Neustart auf).
+
+| | Vorher | Nachher |
+|---|---|---|
+| Speichern scheitert in der Datenbank | Toast 2,8 s, Werte blieben im Formular | Roter Balken mit Ursache, Eintrag im Ereignisprotokoll |
+| Wert kommt nicht in der Datei an | „✅ Gespeichert“ – weg nach Neustart | „Nicht gespeichert: …“ mit den betroffenen Feldern |
+| Neue Seite, alter Dienst | still verworfen | „Unbekannter Bereich … – Dienst neu starten“ |
+
+- Doku: [docs/FEHLERSUCHE.md](docs/FEHLERSUCHE.md) „Einstellungen sind nach einem Neustart wieder weg“.
+- Tests: `tests/test_save_verify.py`.
+
 ## [1.40.0] – 2026-12-06
 
 ### 🦀 Vocoder in Rust – schlanker, schneller, und gemessen näher am Original

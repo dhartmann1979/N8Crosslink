@@ -849,10 +849,15 @@ async function saveSection(sec, fields, extra = {}) {
     const vals = { ...extra };
     for (const f of fields) vals[f.key] = readField(sec, f);
     const r = await api('/api/admin/config', { method: 'POST', body: { [sec]: vals } });
-    toast('✅ Gespeichert');
+    S.cfg = (await api('/api/admin/config')).config;     // was jetzt wirklich in der Datenbank steht
+    $('#saveErr')?.remove(); toast('✅ Gespeichert');
     if (r.restart_required) $('#restartBanner').hidden = false;
     loadInfo();
-  } catch (e) { toast('⚠️ ' + e.message); }
+  } catch (e) {       // nicht nur kurz als Toast: bleibt über dem Formular stehen, bis wieder gespeichert wird
+    toast('⚠️ ' + e.message);
+    $('#saveErr')?.remove();
+    $('#adminBody').insertAdjacentHTML('afterbegin', `<div class="banner" id="saveErr" style="margin:12px 4px 0;border-color:var(--bad, #ff453a)">⚠️ <span class="grow"><b>Nicht gespeichert.</b> ${esc(e.message)}</span></div>`);
+  }
 }
 $('#restartNowBtn').addEventListener('click', async () => {
   await api('/api/admin/restart', { method: 'POST' }); $('#restartBanner').hidden = true; toast('🔄 Bridge startet neu …');
